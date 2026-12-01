@@ -54,6 +54,9 @@ func ShellExecutor(ctx context.Context, command, cwd string, stdin []byte, env [
 		var exitErr *exec.ExitError
 		if errors.As(err, &exitErr) {
 			code = exitErr.ExitCode()
+			if code >= 0 {
+				err = nil // A completed hook communicates policy through its exit status.
+			}
 		} else {
 			code = -1
 		}

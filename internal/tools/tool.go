@@ -46,9 +46,11 @@ func (p Preview) String() string {
 }
 
 type Result struct {
-	Output string `json:"output,omitempty"`
-	Error  string `json:"error,omitempty"`
-	Diff   string `json:"diff,omitempty"`
+	// OutcomeUnknown stops the turn when a dispatched mutation lost its reply.
+	OutcomeUnknown bool   `json:"-"`
+	Output         string `json:"output,omitempty"`
+	Error          string `json:"error,omitempty"`
+	Diff           string `json:"diff,omitempty"`
 }
 
 func (r Result) String() string {

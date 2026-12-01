@@ -157,9 +157,10 @@ type MCPConfig struct {
 
 // MCPServerConfig defines an individual MCP server command and arguments.
 type MCPServerConfig struct {
-	Command string            `toml:"command"`
-	Args    []string          `toml:"args"`
-	Env     map[string]string `toml:"env,omitempty"`
+	Command              string            `toml:"command"`
+	Args                 []string          `toml:"args"`
+	Env                  map[string]string `toml:"env,omitempty"`
+	TrustedReadOnlyTools []string          `toml:"trusted_read_only_tools,omitempty"`
 	// RequestTimeoutSeconds bounds a single JSON-RPC request to this server.
 	// Zero or negative uses the built-in default of 60 seconds.
 	RequestTimeoutSeconds int `toml:"request_timeout_seconds"`

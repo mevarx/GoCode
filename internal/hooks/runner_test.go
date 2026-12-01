@@ -357,6 +357,19 @@ func TestRunnerHaltExitCodeIntegration(t *testing.T) {
 	}
 }
 
+func TestProductionRunnerDenials(t *testing.T) {
+	for _, tc := range []struct {
+		command string
+		halt    bool
+	}{{"exit 2", false}, {"exit 49", true}} {
+		r := newTestRunner(t, Config{PreToolUse: []Hook{{Command: tc.command}}}, nil)
+		got := r.Run(context.Background(), PreToolUse, Input{})
+		if got.Decision != DecisionDeny || got.Halt != tc.halt {
+			t.Fatalf("%s: %+v", tc.command, got)
+		}
+	}
+}
+
 // The real shell executor works on every platform (no skips): echo and a
 // deliberate exit code through the platform shell (bash -c / cmd /C).
 func TestShellExecutorRealSmoke(t *testing.T) {

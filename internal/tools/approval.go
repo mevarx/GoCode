@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 	"sync"
 
@@ -62,6 +63,7 @@ type promptInfo struct {
 }
 
 type ApprovalGate struct {
+	Registry    *Registry
 	autoApprove map[string]bool
 	deny        map[string]bool
 	// grants holds keyed session grants (PermissionKey). In-memory only,
@@ -474,13 +476,23 @@ func (g *ApprovalGate) presentHook(snap pubsub.PermissionRequest) (ApprovalChoic
 	displayPreview := safetext.Sanitize(snap.Description)
 	displayDanger := safetext.Sanitize(snap.DangerReason)
 
+	var trusted []string
+	if g.Registry != nil {
+		for _, name := range g.Registry.List() {
+			if strings.HasPrefix(name, "mcp_") && toolReadOnly(g.Registry.Get(name)) {
+				trusted = append(trusted, safetext.Sanitize(name))
+			}
+		}
+		sort.Strings(trusted)
+	}
 	if g.OnPresentPrompt != nil {
 		return g.OnPresentPrompt(ApprovalPrompt{
-			ID:       snap.ID,
-			ToolName: displayName,
-			Args:     snap.Args,
-			Preview:  displayPreview,
-			Danger:   displayDanger,
+			TrustedReadOnly: trusted,
+			ID:              snap.ID,
+			ToolName:        displayName,
+			Args:            snap.Args,
+			Preview:         displayPreview,
+			Danger:          displayDanger,
 		})
 	}
 	if g.OnPresentChoice != nil {
@@ -495,6 +507,9 @@ func (g *ApprovalGate) presentHook(snap pubsub.PermissionRequest) (ApprovalChoic
 			return ApprovalOnce, nil
 		}
 		return ApprovalDeny, nil
+	}
+	if len(trusted) > 0 {
+		fmt.Println("Read-only turn includes trusted MCP tools:", strings.Join(trusted, ", "))
 	}
 	return g.promptTerminal(displayName, snap.Args, displayPreview, displayDanger)
 }

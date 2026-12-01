@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
@@ -143,6 +144,7 @@ func (m *Manager) StartAll(ctx context.Context, toolRegistry *tools.Registry) er
 			}
 
 			mcpTool := newManagedMCPTool(m, name, tInfo, client)
+			mcpTool.readOnly = tInfo.Annotations != nil && tInfo.Annotations.ReadOnlyHint && slices.Contains(cfg.TrustedReadOnlyTools, tInfo.Name)
 			if err := toolRegistry.Register(mcpTool); err != nil {
 				slog.Warn("failed to register MCP tool", "server", name, "tool", tInfo.Name, "error", err)
 				fmt.Fprintf(os.Stderr, "gocode: could not register MCP tool from %q: %v\n", name, err)

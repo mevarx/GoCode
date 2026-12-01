@@ -52,7 +52,6 @@ type palette struct {
 	userBg color.Color
 	userFg color.Color
 	asstFg color.Color
-	toolBg color.Color
 	toolFg color.Color
 
 	// Mascot.
@@ -100,7 +99,6 @@ func projectPalette(t Tokens) palette {
 		userBg: t.BgLessVisible,
 		userFg: t.Primary,
 		asstFg: t.Accent,
-		toolBg: t.BgLessVisible,
 		toolFg: t.Info,
 
 		mascotBody:  t.FgMoreSubtle,
@@ -150,7 +148,6 @@ var (
 	// Each speaker owns a hue; fills only for quoted user/tool text.
 	colorUserFg color.Color
 	colorAsstFg color.Color
-	colorToolBg color.Color
 	colorToolFg color.Color
 )
 
@@ -168,7 +165,6 @@ var (
 	asstLabelStyle     lipgloss.Style
 	toolLabelStyle     lipgloss.Style
 	toolDoneLabelStyle lipgloss.Style
-	toolBubbleStyle    lipgloss.Style
 	toolBodyStyle      lipgloss.Style
 	toolFaintStyle     lipgloss.Style
 	spinnerSuffixStyle lipgloss.Style
@@ -235,7 +231,6 @@ func rebuildStyles() {
 	colorDanger = col.danger
 	colorUserFg = col.userFg
 	colorAsstFg = col.asstFg
-	colorToolBg = col.toolBg
 	colorToolFg = col.toolFg
 
 	// Status bar. Side padding is load-bearing for renderStatusBar width math.
@@ -293,12 +288,6 @@ func rebuildStyles() {
 	toolDoneLabelStyle = lipgloss.NewStyle().
 		Foreground(colorSuccess).
 		Bold(true)
-
-	toolBubbleStyle = lipgloss.NewStyle().
-		Foreground(colorToolFg).
-		Background(colorToolBg).
-		Padding(0, rowPadCompact).
-		MarginLeft(indentGutter)
 
 	// The tool-card body sits indented on the less-visible
 	// surface; params render faint inside it.

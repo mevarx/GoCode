@@ -7,9 +7,10 @@ import (
 )
 
 type ApprovalRequest struct {
-	ToolName string
-	Args     json.RawMessage
-	Preview  string
+	TrustedReadOnly []string
+	ToolName        string
+	Args            json.RawMessage
+	Preview         string
 	// Danger, when non-empty, marks the call as potentially destructive: the
 	// modal starts focused on Deny and restyles the approving button negative.
 	Danger string
@@ -66,11 +67,12 @@ func (b *ApprovalBridge) RequestApprovalChoice(toolName string, args json.RawMes
 func (b *ApprovalBridge) RequestApprovalPrompt(p tools.ApprovalPrompt) (tools.ApprovalChoice, error) {
 	choiceCh := make(chan tools.ApprovalChoice, 1)
 	b.RequestCh <- ApprovalRequest{
-		ToolName: p.ToolName,
-		Args:     p.Args,
-		Preview:  p.Preview,
-		Danger:   p.Danger,
-		ChoiceCh: choiceCh,
+		TrustedReadOnly: p.TrustedReadOnly,
+		ToolName:        p.ToolName,
+		Args:            p.Args,
+		Preview:         p.Preview,
+		Danger:          p.Danger,
+		ChoiceCh:        choiceCh,
 	}
 	return <-choiceCh, nil
 }
