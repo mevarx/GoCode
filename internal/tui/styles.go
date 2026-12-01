@@ -175,7 +175,6 @@ var (
 	inputHintStyle lipgloss.Style
 	steerChipStyle lipgloss.Style
 
-	modalOverlayStyle  lipgloss.Style
 	modalToolNameStyle lipgloss.Style
 	modalArgKeyStyle   lipgloss.Style
 	modalArgValStyle   lipgloss.Style
@@ -190,9 +189,7 @@ var (
 	// Inline status-bar mascot shares statusBarBg so there are no gaps.
 	mascotBarStyles mascotStyles
 
-	bannerTitleStyle   lipgloss.Style
 	bannerTaglineStyle lipgloss.Style
-	bannerHintStyle    lipgloss.Style
 	bannerCardStyle    lipgloss.Style
 	bannerDividerStyle lipgloss.Style
 	bannerKeyStyle     lipgloss.Style
@@ -229,9 +226,7 @@ var (
 	sidebarPlanPendingStyle  lipgloss.Style
 
 	// Transcript card & rail styles.
-	userCardStyle     lipgloss.Style
-	toolRailStyle     lipgloss.Style
-	toolDoneRailStyle lipgloss.Style
+	userCardStyle lipgloss.Style
 )
 
 func overrideOr(override, fallback color.Color) color.Color {
@@ -372,13 +367,6 @@ func rebuildStyles() {
 		Foreground(colorAccent).
 		PaddingLeft(rowPadCompact)
 
-	// Neutral panel; danger signal lives in title/deny button only.
-	modalOverlayStyle = lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(colorBorder).
-		Padding(1, rowPadAction).
-		Background(colorBg)
-
 	modalToolNameStyle = lipgloss.NewStyle().
 		Foreground(colorWarning).
 		Bold(true)
@@ -411,11 +399,7 @@ func rebuildStyles() {
 	}
 
 	// Startup banner tokens.
-	bannerTitleStyle = lipgloss.NewStyle().Foreground(colorText).Bold(true)
-
 	bannerTaglineStyle = lipgloss.NewStyle().Foreground(colorMutedFg).Italic(true)
-
-	bannerHintStyle = lipgloss.NewStyle().Foreground(colorMutedFg).Italic(true)
 
 	bannerCardStyle = lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
@@ -536,15 +520,9 @@ func rebuildStyles() {
 		Foreground(t.FgMoreSubtle).
 		Background(t.BgLeastVisible)
 
-	// Transcript cards and rails.
+	// Transcript cards.
 	userCardStyle = lipgloss.NewStyle().
 		Background(col.userBg).
 		Foreground(colorText).
 		Padding(0, rowPadCompact)
-
-	toolRailStyle = lipgloss.NewStyle().
-		Foreground(colorToolFg)
-
-	toolDoneRailStyle = lipgloss.NewStyle().
-		Foreground(colorSuccess)
 }

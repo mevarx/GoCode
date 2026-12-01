@@ -146,7 +146,7 @@ func (m *Model) sidebarLines(innerWidth int) []string {
 		"",
 		sidebarSectionHeader("MODEL", innerWidth),
 		sidebarAccentStyle.Render("◆ ") + sidebarValueStyle.Render(m.modelName),
-		sidebarMutedStyle.Render("  via "+m.providerName),
+		sidebarMutedStyle.Render("  via " + m.providerName),
 		sidebarMutedStyle.Render("⌂ " + filepath.Base(m.workspaceRoot)),
 	}
 

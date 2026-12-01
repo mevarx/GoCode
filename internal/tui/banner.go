@@ -97,11 +97,6 @@ func renderBannerQuickStart() string {
 	return strings.Join(rows, "\n")
 }
 
-// Kept to one line so it can't wrap and push the input box off screen.
-func renderBannerHints() string {
-	return bannerHintStyle.Render("  /help commands · Ctrl+L switch model · Ctrl+C quit")
-}
-
 // Narrow-terminal fallback: no mascot, squeezed into 30 columns it's noise.
 func renderCompactBanner(providerName, modelName, version string, termWidth int) string {
 	center := lipgloss.NewStyle().Align(lipgloss.Center).Width(termWidth)
