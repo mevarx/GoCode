@@ -130,11 +130,12 @@ type PromptObserver interface {
 // ApprovalPrompt is the full presentation payload handed to OnPresentPrompt.
 // Danger is empty for non-dangerous calls, otherwise the classifier reason.
 type ApprovalPrompt struct {
-	ID       string
-	ToolName string
-	Args     json.RawMessage
-	Preview  string
-	Danger   string
+	TrustedReadOnly []string
+	ID              string
+	ToolName        string
+	Args            json.RawMessage
+	Preview         string
+	Danger          string
 }
 
 // newPermissionID returns an unguessable UUID-shaped hex id (crypto/rand,

@@ -30,10 +30,10 @@ import (
 // nothing. With no hooks configured every path below is a nil check: zero
 // overhead.
 
-// errHookHalt ends the turn cleanly after a hook halt. A halt is a normal
+// errTurnHalted ends the turn cleanly after a hook halt or an uncertain tool outcome. A halt is a normal
 // termination (StopTurn maps onto end_turn), so streamResponse folds
 // this sentinel into a nil return and the exit funnel fires TurnEnd.
-var errHookHalt = errors.New("turn halted by hook")
+var errTurnHalted = errors.New("turn halted")
 
 // haltedToolResult closes out calls a halted turn never reached.
 const haltedToolResult = "Error: tool call not executed: turn halted by hook."

@@ -173,8 +173,10 @@ type Model struct {
 	// promptHistory is the in-memory Alt+P/Alt+N recall list.
 	promptHistory promptHistory
 
-	approvalReq   ApprovalRequest
-	approvalFocus int
+	approvalReq      ApprovalRequest
+	approvalFocus    int
+	approvalOffset   int
+	approvalFullArgs bool
 	// Tools the user granted exact-args approval for during this UI session,
 	// displayed in the modal footer. The authoritative copy lives in the gate.
 	sessionGrants map[string]bool
@@ -559,6 +561,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.approvalReq.Args = json.RawMessage(safetext.Sanitize(string(msg.req.Args)))
 		m.approvalReq.Danger = safetext.Sanitize(msg.req.Danger)
 		m.approvalFocus = 0
+		m.approvalOffset = 0
+		m.approvalFullArgs = false
 		if m.approvalReq.Danger != "" {
 			// Danger-biased default: a reflexive Enter refuses.
 			m.approvalFocus = 1
@@ -690,17 +694,29 @@ func (m Model) updateApproval(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 	case actApprovalReject:
 		return m.resolveApproval(tools.ApprovalDeny, "✗ Denied", RoleError)
 	case actApprovalGrant:
+		if m.approvalReq.ToolName == "/commit" {
+			return m, nil
+		}
 		if m.sessionGrants == nil {
 			m.sessionGrants = make(map[string]bool)
 		}
-		// "/commit" is a synthetic slash-command prompt, not a gate tool; the
-		// gate keeps no grant for it, so the footer must not claim one.
-		if m.approvalReq.ToolName != "/commit" {
-			m.sessionGrants[m.approvalReq.ToolName] = true
-		}
+		m.sessionGrants[grantSummary(m.approvalReq)] = true
 		return m.resolveApproval(tools.ApprovalGrantExact, "✓ Approved (exact args this session)", RoleSystem)
 	case actApprovalReadOnly:
+		if m.approvalReq.ToolName == "/commit" {
+			return m, nil
+		}
 		return m.resolveApproval(tools.ApprovalReadOnlyTurn, "✓ Read-only tools allowed this turn", RoleSystem)
+	case actScrollPageUp, actScrollPageDn:
+		_, page, last := m.approvalPage()
+		step := page
+		if binding.Action == actScrollPageUp {
+			step = -page
+		}
+		m.approvalOffset = max(0, min(last, min(last, m.approvalOffset)+step))
+	case actApprovalFullArgs:
+		m.approvalFullArgs = !m.approvalFullArgs
+		m.approvalOffset = 0
 	case actApprovalDiffToggle:
 		m.diffSplit = !m.diffSplit
 	case actApprovalDiffFullscreen:
@@ -853,7 +869,7 @@ func (m Model) resolveApproval(choice tools.ApprovalChoice, label string, role C
 	var cmd tea.Cmd
 	if choice == tools.ApprovalGrantExact {
 		// A session grant is confirmed with a toast.
-		cmd = m.showToast(toastSuccess, "Session grant: "+req.ToolName)
+		cmd = m.showToast(toastSuccess, "Session grant: "+grantSummary(req))
 	}
 	return m, cmd
 }
@@ -1308,68 +1324,117 @@ func (m *Model) renderMessage(msg ChatMessage) string {
 	return ""
 }
 
+func approvalArguments(req ApprovalRequest) []string {
+	var args map[string]json.RawMessage
+	if err := json.Unmarshal(req.Args, &args); err != nil {
+		return []string{safetext.Sanitize(string(req.Args))}
+	}
+	keys := make([]string, 0, len(args))
+	for _, key := range []string{"command", "path"} {
+		if _, ok := args[key]; ok {
+			keys = append(keys, key)
+		}
+	}
+	first := len(keys)
+	for key := range args {
+		if key != "command" && key != "path" {
+			keys = append(keys, key)
+		}
+	}
+	sort.Strings(keys[first:])
+	lines := make([]string, 0, len(keys))
+	for _, key := range keys {
+		value := string(args[key])
+		var decoded string
+		if strings.HasPrefix(value, "\"") && json.Unmarshal(args[key], &decoded) == nil {
+			value = decoded
+		}
+		lines = append(lines, safetext.Sanitize(key+": "+value))
+	}
+	return lines
+}
+
+func grantSummary(req ApprovalRequest) string {
+	label := safetext.Sanitize(req.ToolName)
+	if args := approvalArguments(req); len(args) > 0 {
+		label += " · " + strings.Join(strings.Fields(args[0]), " ")
+	}
+	return truncateToWidth(label, 72)
+}
+
 func (m *Model) renderApprovalModal() string {
+	view, _, _ := m.approvalPage()
+	return view
+}
+
+func (m *Model) approvalPage() (view string, page, last int) {
 	req := m.approvalReq
-
-	// Sizing: min(70, area-border); fullscreen (f) takes the screen.
-	modalW := max(30, min(70, m.width-2))
+	width := max(14, min(70, m.width-2))
 	if m.diffFullscreen {
-		modalW = max(30, m.width-2)
+		width = max(14, m.width-2)
 	}
-	innerW := modalW - 4
-
-	var b strings.Builder
-	b.WriteString("Tool: " + modalToolNameStyle.Render(safetext.Sanitize(req.ToolName)))
+	inner := width - 4
+	header := truncateToWidth(modalToolNameStyle.Render(safetext.Sanitize(req.ToolName)), inner)
+	var body []string
 	if req.Danger != "" {
-		warn := lipgloss.NewStyle().Foreground(activeTheme.Tokens.Destructive)
-		b.WriteString("\n" + warn.Render("⚠ Potentially dangerous: "+safetext.Sanitize(req.Danger)))
-	}
-
-	var prettyArgs map[string]interface{}
-	if err := json.Unmarshal(req.Args, &prettyArgs); err == nil {
-		for k, v := range prettyArgs {
-			// Values are decoded after ingestion, so sanitize again for display.
-			val := safetext.Sanitize(fmt.Sprintf("%v", v))
-			if len(val) > 120 {
-				val = val[:117] + "..."
-			}
-			b.WriteString("\n" + modalArgKeyStyle.Render(safetext.Sanitize(k)+": ") + modalArgValStyle.Render(val))
+		warning := "⚠ Potentially dangerous: " + safetext.Sanitize(req.Danger)
+		header += "\n" + lipgloss.NewStyle().Foreground(activeTheme.Tokens.Destructive).Render(truncateToWidth(strings.Join(strings.Fields(warning), " "), inner))
+		if cellWidth(warning) > inner || strings.Contains(warning, "\n") {
+			body = append(body, warning)
 		}
-	} else {
-		b.WriteString("\n" + safetext.Sanitize(string(req.Args)))
 	}
-
-	if displayPreview := safetext.Sanitize(req.Preview); displayPreview != "" {
-		b.WriteString("\n\nPreview:")
-		if looksLikeDiff(displayPreview) {
+	for _, arg := range approvalArguments(req) {
+		if !m.approvalFullArgs {
+			arg = truncateToWidth(strings.NewReplacer("\n", "↵", "\t", "⇥").Replace(arg), inner)
+		}
+		key, value, _ := strings.Cut(arg, ": ")
+		body = append(body, modalArgKeyStyle.Render(key)+": "+modalArgValStyle.Render(value))
+	}
+	preview := safetext.Sanitize(req.Preview)
+	if preview != "" {
+		body = append(body, "Preview:")
+		if looksLikeDiff(preview) && !m.approvalFullArgs {
 			if m.diffSplit {
-				b.WriteString("\n" + renderDiffSplit(displayPreview, innerW))
+				preview = renderDiffSplit(preview, inner)
 			} else {
-				b.WriteString("\n" + renderDiffView(displayPreview, innerW))
+				preview = renderDiffView(preview, inner)
 			}
-		} else {
-			b.WriteString("\n" + toolBubbleStyle.Render(displayPreview))
 		}
-	}
-
-	// On a flagged request approving is the destructive act: the approve
-	// button takes the negative (error) fill when focused.
-	negative := req.Danger != ""
-	approveBtn := dialogButton("✓ Approve", m.approvalFocus == 0, negative)
-	denyBtn := dialogButton("✗ Deny", m.approvalFocus == 1, false)
-	b.WriteString("\n\n" + approveBtn + "  " + denyBtn)
-	b.WriteString("\n" + dialogHelp(
-		[2]string{"←→/tab", "switch"}, [2]string{"enter", "confirm"}, [2]string{"esc", "deny"},
-		[2]string{"a", "grant session"}, [2]string{"r", "read-only turn"},
-	))
-	if looksLikeDiff(safetext.Sanitize(req.Preview)) {
-		b.WriteString("\n" + dialogHelp([2]string{"t", "split/unified"}, [2]string{"f", "fullscreen"}))
+		body = append(body, preview)
 	}
 	if names := m.grantedToolNames(); len(names) > 0 {
-		b.WriteString("\n" + systemStyle.Render("granted: "+strings.Join(names, ", ")))
+		body = append(body, "granted: "+strings.Join(names, "\ngranted: "))
 	}
-
-	return dialogFrame("Tool Approval Required", dialogNormal, b.String(), modalW)
+	scope := "none"
+	if len(req.TrustedReadOnly) > 0 {
+		scope = strings.Join(req.TrustedReadOnly, ", ")
+	}
+	body = append([]string{"Read-only MCP tools: " + scope}, body...)
+	lines := strings.Split(ansi.Wrap(strings.Join(body, "\n"), inner, ""), "\n")
+	buttons := dialogButton("✓ Approve", m.approvalFocus == 0, req.Danger != "") + "  " + dialogButton("✗ Deny", m.approvalFocus == 1, false)
+	help := "Tab switch · Enter confirm · Esc deny · v full text"
+	if looksLikeDiff(safetext.Sanitize(req.Preview)) {
+		help += " · t split · f fullscreen"
+	}
+	if req.ToolName != "/commit" {
+		help += "\na allow exact request this session · r read-only turn"
+	}
+	if inner < 35 || m.height < 14 {
+		buttons = "y Approve / n Deny"
+		help = "PgUp/PgDn · v full"
+	}
+	footer := ansi.Wrap(buttons+"\n"+help, inner, "")
+	// Frame borders, title and page indicator each occupy one row.
+	page = max(1, m.height-4-lipgloss.Height(header)-lipgloss.Height(footer))
+	last = max(0, len(lines)-page)
+	start := min(m.approvalOffset, last)
+	end := min(len(lines), start+page)
+	status := fmt.Sprintf("Lines %d–%d of %d", start+1, end, len(lines))
+	if last > 0 {
+		status += " · PgUp/PgDn"
+	}
+	content := header + "\n" + strings.Join(lines[start:end], "\n") + "\n" + truncateToWidth(status, inner) + "\n" + footer
+	return dialogFrame("Tool Approval Required", dialogNormal, content, width), page, last
 }
 
 func placeModal(base, modal string, totalW, totalH int) string {

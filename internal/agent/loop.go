@@ -215,6 +215,7 @@ func NewAgentLoop(registry *provider.Registry, session *Session, toolReg *tools.
 	// to one loop; a gate shared by several loops binds to the last constructor.
 	if approval != nil {
 		approval.Bus = a
+		approval.Registry = toolReg
 		if session != nil {
 			approval.SetSessionID(session.ID())
 		}
@@ -462,7 +463,7 @@ func (a *AgentLoop) streamResponse(ctx context.Context, m *turnMetrics) error {
 	// A hook halt is a clean termination (StopTurn maps onto end_turn):
 	// the tool result already carries the halt wording, and the exit funnel
 	// fires TurnEnd, not StopFailure.
-	if errors.Is(err, errHookHalt) {
+	if errors.Is(err, errTurnHalted) {
 		return nil
 	}
 	return err
@@ -948,7 +949,7 @@ func (a *AgentLoop) handleToolCalls(ctx context.Context, toolCalls []provider.To
 					}
 					a.finishToolCalls(ctx, entries, m)
 					a.writeSyntheticToolResults(toolCalls[i+1:], haltedToolResult)
-					return errHookHalt
+					return errTurnHalted
 				}
 				continue
 			}
@@ -984,7 +985,7 @@ func (a *AgentLoop) handleToolCalls(ctx context.Context, toolCalls []provider.To
 	// Phase C publishes results in call order, regardless of completion order.
 	// A post-hook halt ends the turn once every result is in the transcript.
 	if halted := a.finishToolCalls(ctx, entries, m); halted {
-		return errHookHalt
+		return errTurnHalted
 	}
 	return nil
 }
@@ -1027,7 +1028,7 @@ func (p *preparedToolCall) interrupt() {
 
 // toolIsReadOnly reports whether a call may run concurrently with other
 // read-only calls. Tools that opt into the read-only contract decide for
-// themselves (MCP servers report the readOnlyHint); the built-in non-prompting
+// themselves (MCP requires a locally trusted read-only hint); the built-in non-prompting
 // readers are classified by name. This is a concurrency classification only;
 // approval behavior is unchanged.
 func (a *AgentLoop) toolIsReadOnly(tool tools.Tool, name string) bool {
@@ -1047,7 +1048,7 @@ func (a *AgentLoop) executeToolCalls(ctx context.Context, entries []*preparedToo
 
 	waitPending := func() { wg.Wait() }
 
-	for _, e := range entries {
+	for i, e := range entries {
 		if ctx.Err() != nil && !e.executed && !e.interrupted {
 			// Unreached by the canceled turn; keep the message for Phase C.
 			e.interrupt()
@@ -1080,6 +1081,15 @@ func (a *AgentLoop) executeToolCalls(ctx context.Context, entries []*preparedToo
 			continue
 		}
 		a.runPreparedCall(ctx, e)
+		if e.result.OutcomeUnknown {
+			for _, pending := range entries[i+1:] {
+				if pending.execute != nil {
+					pending.result = tools.Result{Error: "Skipped: verify the previous tool outcome before continuing."}
+					pending.execute = nil
+				}
+			}
+			return errTurnHalted
+		}
 	}
 	waitPending()
 

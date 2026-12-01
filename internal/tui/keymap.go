@@ -54,6 +54,7 @@ const (
 	actPaletteUp     keyAction = "palette-up"
 	actPaletteDown   keyAction = "palette-down"
 
+	actApprovalFullArgs keyAction = "approval-full-args"
 	actApprovalToggle   keyAction = "approval-toggle"
 	actApprovalConfirm  keyAction = "approval-confirm"
 	actApprovalAllow    keyAction = "approval-allow"
@@ -162,6 +163,9 @@ var keyBindings = []keyBinding{
 	{Keys: []string{"r"}, Context: keyCtxApproval, Action: actApprovalReadOnly, Help: ""},
 	{Keys: []string{"esc"}, Context: keyCtxApproval, Action: actApprovalReject, Help: ""},
 	{Keys: []string{"ctrl+c"}, Context: keyCtxApproval, Action: actApprovalDenyQuit, Help: ""},
+	{Keys: []string{"v"}, Context: keyCtxApproval, Action: actApprovalFullArgs},
+	{Keys: []string{"pgup"}, Context: keyCtxApproval, Action: actScrollPageUp},
+	{Keys: []string{"pgdown"}, Context: keyCtxApproval, Action: actScrollPageDn},
 	{Keys: []string{"t"}, Context: keyCtxApproval, Action: actApprovalDiffToggle, Help: ""},
 	{Keys: []string{"f"}, Context: keyCtxApproval, Action: actApprovalDiffFullscreen, Help: ""},
 

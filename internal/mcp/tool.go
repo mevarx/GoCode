@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync/atomic"
@@ -34,7 +35,6 @@ func NewMCPTool(serverName string, info ToolInfo, client *Client) *MCPTool {
 		toolName:    info.Name,
 		description: info.Description,
 		parameters:  info.InputSchema,
-		readOnly:    info.Annotations != nil && info.Annotations.ReadOnlyHint,
 	}
 	t.client.Store(client)
 	return t
@@ -71,9 +71,7 @@ func (m *MCPTool) RequiresApproval() bool {
 	return true
 }
 
-// ReadOnly reports the server's MCP readOnlyHint. The approval gate uses it
-// only to honor an explicit "read-only tools this turn" choice; a server that
-// lies about the hint is still gated by the per-call prompt otherwise.
+// ReadOnly requires both local trust for this server/tool pair and the server hint.
 func (m *MCPTool) ReadOnly() bool {
 	return m.readOnly
 }
@@ -105,15 +103,21 @@ func (m *MCPTool) Execute(ctx context.Context, args json.RawMessage) (tools.Resu
 		return tools.Result{Error: fmt.Sprintf("MCP server %q unavailable: client is not initialized", m.serverName)}, nil
 	}
 
-	callRes, err := client.CallTool(ctx, m.toolName, args)
-	if err != nil && m.manager != nil && client.IsClosed() && ctx.Err() == nil {
-		// The server process died: restart it and retry exactly once.
+	if m.manager != nil && client.IsClosed() && ctx.Err() == nil {
+		// Reconnect only before dispatch. A lost reply may follow a committed write.
 		restarted, restartErr := m.manager.EnsureClient(ctx, m.serverName)
 		if restartErr != nil {
 			return tools.Result{Error: restartErr.Error()}, nil
 		}
 		m.client.Store(restarted)
-		callRes, err = restarted.CallTool(ctx, m.toolName, args)
+		client = restarted
+	}
+	callRes, err := client.CallTool(ctx, m.toolName, args)
+	if err != nil && (client.IsClosed() || errors.Is(err, context.DeadlineExceeded)) {
+		return tools.Result{
+			OutcomeUnknown: !m.ReadOnly(),
+			Error:          fmt.Sprintf("MCP server %q: %v. Outcome unknown. Verify the result before requesting another call.", m.serverName, err),
+		}, nil
 	}
 	if err != nil {
 		return tools.Result{Error: err.Error()}, nil

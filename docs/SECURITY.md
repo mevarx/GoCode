@@ -151,10 +151,16 @@ short of a full supervisor. Known limitations, accepted for now:
   full filesystem access. Only configure servers you trust.
 - **Dead servers are restarted on demand.** When a server process exits, its tools
   stay registered; the next call to one of them restarts and re-initializes the
-  server and retries exactly once. A failed restart surfaces as an
+  server before dispatch. A disconnect during a call reports an unknown outcome.
+  Calls are never automatically replayed. An unknown mutation outcome stops the
+  agent turn so the user can verify the result before requesting a retry. A failed restart surfaces as an
   `MCP server "<name>" unavailable: ...` tool error, and after `CloseAll` no
   further restarts are attempted. Restarts are serialized with shutdown, so a
   restart cannot resurrect a process after GoCode begins closing servers.
+- **Read-only MCP grants require local trust.** Under the individual MCP server
+  configuration, set `trusted_read_only_tools = ["tool_name"]` using the exact
+  advertised tool names. The default is empty. A tool must also advertise
+  `readOnlyHint` to qualify for the per-turn grant or parallel read execution.
 - **Advertised metadata is capped.** A server advertising more than 200 tools is
   rejected outright; individual tools with a name over 128 bytes, a description
   over 8 KiB, or an input schema over 32 KiB are skipped (and reported) rather than

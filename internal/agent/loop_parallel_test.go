@@ -302,3 +302,19 @@ func TestMutatingToolCallsStaySerialized(t *testing.T) {
 		t.Fatalf("tool messages = %v, want %d", ids, len(calls))
 	}
 }
+
+func TestUnknownMutationStopsRemainingCalls(t *testing.T) {
+	entries := []*preparedToolCall{
+		{execute: func(context.Context) (tools.Result, error) {
+			return tools.Result{OutcomeUnknown: true, Error: "disconnected"}, nil
+		}},
+		{execute: func(context.Context) (tools.Result, error) {
+			t.Fatal("executed a second mutation")
+			return tools.Result{}, nil
+		}},
+	}
+	loop := &AgentLoop{}
+	if err := loop.executeToolCalls(context.Background(), entries); err != errTurnHalted || entries[1].result.Error == "" {
+		t.Fatalf("outcome: %v, pending: %+v", err, entries[1].result)
+	}
+}

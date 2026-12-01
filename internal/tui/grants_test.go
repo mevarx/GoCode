@@ -28,7 +28,7 @@ func TestApprovalModalAllowExactKey(t *testing.T) {
 	}
 
 	view := stripANSI(m.View().Content)
-	if !strings.Contains(view, "grant session") {
+	if !strings.Contains(view, "allow exact request this session") {
 		t.Fatalf("modal footer missing the allow-exact hint:\n%s", view)
 	}
 	if !strings.Contains(view, "read-only turn") {
@@ -40,7 +40,7 @@ func TestApprovalModalAllowExactKey(t *testing.T) {
 	if m.overlays.has(overlayApproval) {
 		t.Fatal("modal stayed open after 'a'")
 	}
-	if !m.sessionGrants["shell_exec"] {
+	if !m.sessionGrants["shell_exec · command: ls"] {
 		t.Fatal("session grant not recorded by the model")
 	}
 
@@ -62,7 +62,7 @@ func TestApprovalModalAllowExactKey(t *testing.T) {
 		ChoiceCh: make(chan tools.ApprovalChoice, 1),
 	}
 	view = stripANSI(m.View().Content)
-	if !strings.Contains(view, "granted: shell_exec") {
+	if !strings.Contains(view, "granted: shell_exec · command: ls") {
 		t.Fatalf("footer does not list the used grant:\n%s", view)
 	}
 }
@@ -134,5 +134,33 @@ func TestApprovalChoiceBridgeRoundTrip(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("choice requester never received a reply")
+	}
+}
+
+func TestApprovalPagesKeepChoicesAndFullUnicodeText(t *testing.T) {
+	m := newTestModel(nil)
+	next, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	m = next.(Model)
+	args, _ := json.Marshal(map[string]string{"z": "last", "path": strings.Repeat("界", 100) + "tail"})
+	m.approvalReq = ApprovalRequest{ToolName: "file_write", Args: args, Danger: "writes a file", Preview: strings.Repeat("+changed\n", 100) + "+end"}
+	if got := approvalArguments(m.approvalReq); !strings.HasPrefix(got[0], "path: ") {
+		t.Fatalf("argument order = %v", got)
+	}
+	m, _ = m.updateApproval(tea.KeyPressMsg{Code: 'v', Text: "v"})
+	view := stripANSI(m.renderApprovalModal())
+	if !strings.Contains(view, "tail") || strings.Contains(view, "�") {
+		t.Fatalf("full Unicode argument missing:\n%s", view)
+	}
+	for range 25 {
+		m, _ = m.updateApproval(tea.KeyPressMsg{Code: tea.KeyPgDown})
+	}
+	view = stripANSI(m.renderApprovalModal())
+	for _, text := range []string{"+end", "Approve", "Deny", "writes a file", "PgUp/PgDn"} {
+		if !strings.Contains(view, text) {
+			t.Fatalf("missing %q on last page:\n%s", text, view)
+		}
+	}
+	if len(strings.Split(view, "\n")) > 24 {
+		t.Fatalf("approval exceeds screen height:\n%s", view)
 	}
 }

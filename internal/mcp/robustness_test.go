@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -446,5 +447,32 @@ func TestMCPTool_PreviewInvalidJSONFallsBackToRaw(t *testing.T) {
 	}
 	if !strings.Contains(empty.Description, "{}") {
 		t.Fatalf("expected empty object for missing arguments, got %q", empty.Description)
+	}
+}
+
+func TestDisconnectAfterDispatchNeverReplays(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "calls")
+	cfg := fakeServerConfig("TestFakeMCPServerProcess", map[string]string{
+		"GO_FAKE_MCP_SERVER": "1", "GO_FAKE_MCP_CALL_MARKER": marker,
+	}, 10)
+	trusted := cfg
+	trusted.TrustedReadOnlyTools = []string{"echo"}
+	mgr := NewManager(map[string]config.MCPServerConfig{"default": cfg, "trusted": trusted})
+	defer mgr.CloseAll()
+	reg := tools.NewRegistry()
+	if err := mgr.StartAll(context.Background(), reg); err != nil {
+		t.Fatal(err)
+	}
+	tool := reg.Get("mcp_default_echo").(*MCPTool)
+	if tool.ReadOnly() || !reg.Get("mcp_trusted_echo").(*MCPTool).ReadOnly() {
+		t.Fatal("read-only hint must also have local trust for that server and tool")
+	}
+	res, err := tool.Execute(context.Background(), json.RawMessage("{}"))
+	if err != nil || !res.OutcomeUnknown || !strings.Contains(res.Error, "Outcome unknown") {
+		t.Fatalf("lost response: %+v, %v", res, err)
+	}
+	calls, err := os.ReadFile(marker)
+	if err != nil || string(calls) != "called\n" {
+		t.Fatalf("dispatches = %q, err = %v", calls, err)
 	}
 }
