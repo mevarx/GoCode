@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"image/color"
 	"path/filepath"
 	"strings"
 
@@ -59,12 +60,73 @@ func gradientWordmark(width int) string {
 	return b.String()
 }
 
-func sidebarWordmark(width int) []string {
+func sidebarWordmark(width int, version string) []string {
 	if width <= 0 {
 		return nil
 	}
-	rule := lipgloss.NewStyle().Foreground(activeTheme.Tokens.Primary).Render(strings.Repeat("╱", width))
-	return []string{rule, truncateToWidth(" "+gradientWordmark(width), width), rule}
+	t := activeTheme.Tokens
+	rule := gradientRule(t.Primary, t.Secondary, width)
+	word := gradientWordmark(width)
+	if version != "" {
+		ver := sidebarMutedStyle.Render("v" + version)
+		gap := width - lipgloss.Width(word) - lipgloss.Width(ver) - 1
+		if gap >= 1 {
+			word = " " + word + sidebarMutedStyle.Render(strings.Repeat(" ", gap)) + ver
+		} else {
+			word = " " + word
+		}
+	} else {
+		word = " " + word
+	}
+	return []string{rule, truncateToWidth(word, width), rule}
+}
+
+// contextBarColor picks a semantic colour for the context utilization meter.
+func contextBarColor(pct float64) color.Color {
+	t := activeTheme.Tokens
+	switch {
+	case pct >= 85:
+		return t.Destructive
+	case pct >= 60:
+		return t.Warning
+	default:
+		return t.Success
+	}
+}
+
+// renderProgressBar draws a sleek Unicode progress bar (━ filled, ░ track)
+// on the sidebar's surface colour.
+func renderProgressBar(pct float64, width int, fillColor color.Color) string {
+	if width <= 0 {
+		return ""
+	}
+	if pct < 0 {
+		pct = 0
+	}
+	if pct > 100 {
+		pct = 100
+	}
+	filled := int(pct/100*float64(width) + 0.5)
+	if pct > 0 && filled == 0 {
+		filled = 1
+	}
+	if filled > width {
+		filled = width
+	}
+	empty := width - filled
+	bg := activeTheme.Tokens.BgLeastVisible
+	filledStr := lipgloss.NewStyle().Foreground(fillColor).Background(bg).Render(strings.Repeat("━", filled))
+	emptyStr := lipgloss.NewStyle().Foreground(activeTheme.Tokens.Separator).Background(bg).Render(strings.Repeat("░", empty))
+	return filledStr + emptyStr
+}
+
+func sidebarSectionHeader(title string, width int) string {
+	label := sidebarSectionTitleStyle.Render(title)
+	rem := width - lipgloss.Width(label) - 1
+	if rem <= 1 {
+		return label
+	}
+	return label + sidebarMutedStyle.Render(" ") + sidebarRuleStyle.Render(strings.Repeat("─", rem))
 }
 
 // sidebarScrollStep is the sidebar's scroll granularity (:
@@ -73,31 +135,44 @@ const sidebarScrollStep = 4
 
 // sidebarLines builds the full sidebar content (logo + data sections) without
 // width truncation or the scroll window, so render and max-offset agree.
-func (m *Model) sidebarLines() []string {
-	width := calculateLayout(m.width, m.height).sidebarWidth - 1
-	lines := sidebarWordmark(width)
-	sections := []string{"", m.modelName + " via " + m.providerName, filepath.Base(m.workspaceRoot)}
-	if m.lastTurn.PromptTokens > 0 {
-		sections = append(sections, m.renderTurnMetrics())
+func (m *Model) sidebarLines(innerWidth int) []string {
+	if innerWidth <= 0 {
+		innerWidth = max(1, calculateLayout(m.width, m.height).sidebarWidth-3)
 	}
+	lines := sidebarWordmark(innerWidth, m.version)
+
+	sp := sidebarMutedStyle.Render(" ")
+	sections := []string{
+		"",
+		sidebarSectionHeader("MODEL", innerWidth),
+		sidebarAccentStyle.Render("◆ ") + sidebarValueStyle.Render(m.modelName),
+		sidebarMutedStyle.Render("  via "+m.providerName),
+		sidebarMutedStyle.Render("⌂ " + filepath.Base(m.workspaceRoot)),
+	}
+
+	pct, hasPct := m.lastTurn.ContextPercent()
+	if m.lastTurn.PromptTokens > 0 || hasPct {
+		sections = append(sections, "", sidebarSectionHeader("CONTEXT", innerWidth))
+		if hasPct {
+			pctLabel := sidebarValueStyle.Render(fmt.Sprintf(" %d%%", int(pct+0.5)))
+			barW := max(6, innerWidth-lipgloss.Width(pctLabel))
+			sections = append(sections, renderProgressBar(pct, barW, contextBarColor(pct))+pctLabel)
+		}
+		if metrics := m.renderTurnMetrics(); metrics != "" {
+			sections = append(sections, sidebarMutedStyle.Render(metrics))
+		}
+	}
+
 	// data wiring: session identity, configured MCP servers and the live
 	// plan summary. Each section is dropped wholesale when its data is absent.
 	if m.sidebar.SessionID != "" {
-		sections = append(sections, "", "session "+m.sidebar.SessionID)
+		sections = append(sections, "", sidebarSectionHeader("SESSION", innerWidth))
+		sections = append(sections, sidebarValueStyle.Render("session "+m.sidebar.SessionID))
 		if m.sidebar.SessionTitle != "" {
-			sections = append(sections, m.sidebar.SessionTitle)
+			sections = append(sections, sidebarMutedStyle.Render(m.sidebar.SessionTitle))
 		}
 	}
-	if len(m.sidebar.MCPServers) > 0 {
-		sections = append(sections, "", "mcp")
-		for i, name := range m.sidebar.MCPServers {
-			if i == 3 {
-				sections = append(sections, fmt.Sprintf("+%d more", len(m.sidebar.MCPServers)-3))
-				break
-			}
-			sections = append(sections, name)
-		}
-	}
+
 	if m.planStore != nil {
 		if items := m.planStore.Items(); len(items) > 0 {
 			done := 0
@@ -106,9 +181,43 @@ func (m *Model) sidebarLines() []string {
 					done++
 				}
 			}
-			sections = append(sections, "", "plan", fmt.Sprintf("%d/%d done", done, len(items)))
+			sections = append(sections, "", sidebarSectionHeader("plan", innerWidth))
+			countLabel := sidebarValueStyle.Render(fmt.Sprintf("%d/%d done", done, len(items)))
+			barW := max(4, innerWidth-lipgloss.Width(countLabel)-1)
+			planPct := float64(done) / float64(len(items)) * 100
+			sections = append(sections, renderProgressBar(planPct, barW, activeTheme.Tokens.Success)+sp+countLabel)
+
+			const maxPlanPreview = 5
+			for i, it := range items {
+				if i == maxPlanPreview {
+					sections = append(sections, sidebarMutedStyle.Render(fmt.Sprintf("  +%d more", len(items)-maxPlanPreview)))
+					break
+				}
+				var row string
+				switch it.Status {
+				case tools.PlanStatusDone:
+					row = sidebarPlanDoneStyle.Render("✓ " + it.Text)
+				case tools.PlanStatusInProgress:
+					row = sidebarPlanActiveStyle.Render("▸ " + it.Text)
+				default:
+					row = sidebarPlanPendingStyle.Render("○ " + it.Text)
+				}
+				sections = append(sections, row)
+			}
 		}
 	}
+
+	if len(m.sidebar.MCPServers) > 0 {
+		sections = append(sections, "", sidebarSectionHeader("mcp", innerWidth))
+		for i, name := range m.sidebar.MCPServers {
+			if i == 3 {
+				sections = append(sections, sidebarMutedStyle.Render(fmt.Sprintf("  +%d more", len(m.sidebar.MCPServers)-3)))
+				break
+			}
+			sections = append(sections, sidebarOnlineDotStyle.Render("● ")+sidebarValueStyle.Render(name))
+		}
+	}
+
 	lines = append(lines, sections...)
 	return lines
 }
@@ -117,9 +226,10 @@ func (m *Model) renderSidebar(width, height int) string {
 	if width <= 0 || height <= 0 {
 		return ""
 	}
-	lines := m.sidebarLines()
+	innerW := max(1, width-2)
+	lines := m.sidebarLines(innerW)
 	for i := range lines {
-		lines[i] = truncateToWidth(lines[i], width)
+		lines[i] = truncateToWidth(lines[i], innerW)
 	}
 	off := min(m.sidebarOffset, max(0, len(lines)-height))
 	if off > 0 {
@@ -131,7 +241,7 @@ func (m *Model) renderSidebar(width, height int) string {
 	for len(lines) < height {
 		lines = append(lines, "")
 	}
-	return lipgloss.NewStyle().Width(width).Height(height).Render(strings.Join(lines, "\n"))
+	return sidebarPanelStyle.Width(width).Height(height).Render(strings.Join(lines, "\n"))
 }
 
 // sidebarMaxOffset is the furthest the sidebar can scroll (0 in compact mode).
@@ -140,8 +250,9 @@ func (m *Model) sidebarMaxOffset() int {
 	if g.compact {
 		return 0
 	}
-	height := max(1, m.height-7)
-	return max(0, len(m.sidebarLines())-height)
+	height := max(1, m.height-3)
+	innerW := max(1, g.sidebarWidth-3)
+	return max(0, len(m.sidebarLines(innerW))-height)
 }
 
 func (m *Model) scrollSidebar(delta int) {
@@ -149,14 +260,19 @@ func (m *Model) scrollSidebar(delta int) {
 }
 
 func (m *Model) renderCompactHeader(width int) string {
+	t := activeTheme.Tokens
 	path := workspaceShortName(m.workspaceRoot)
 	parts := []string{path}
 	if pct, ok := m.lastTurn.ContextPercent(); ok {
 		parts = append(parts, "ctx "+formatTokenCount(int(pct))+"%")
 	}
 	parts = append(parts, "ctrl+c quit")
-	left := " " + gradientWordmark(width) + " ╱╱╱ "
-	return truncateToWidth(left+strings.Join(parts, " • "), width)
+	barStyle := lipgloss.NewStyle().Background(t.BgLeastVisible).Foreground(t.FgMoreSubtle)
+	sep := lipgloss.NewStyle().Background(t.BgLeastVisible).Foreground(t.Primary).Render(" ╱╱╱ ")
+	left := barStyle.Render(" ") + gradientWordmark(width) + sep
+	body := truncateToWidth(left+barStyle.Render(strings.Join(parts, " • ")), width)
+	pad := max(0, width-lipgloss.Width(body))
+	return body + barStyle.Render(strings.Repeat(" ", pad))
 }
 
 func gutter(role ChatRole, focused bool) string {

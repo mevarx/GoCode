@@ -187,10 +187,16 @@ var (
 
 	// Struct so one sprite renders in multiple palettes (tests use unstyled).
 	mascotFaceStyles mascotStyles
+	// Inline status-bar mascot shares statusBarBg so there are no gaps.
+	mascotBarStyles mascotStyles
 
 	bannerTitleStyle   lipgloss.Style
 	bannerTaglineStyle lipgloss.Style
 	bannerHintStyle    lipgloss.Style
+	bannerCardStyle    lipgloss.Style
+	bannerDividerStyle lipgloss.Style
+	bannerKeyStyle     lipgloss.Style
+	bannerDescStyle    lipgloss.Style
 	chipTextStyle      lipgloss.Style
 	chipVersionStyle   lipgloss.Style
 	chipProviderStyle  lipgloss.Style
@@ -198,7 +204,42 @@ var (
 	compactTitleStyle  lipgloss.Style
 	compactMutedStyle  lipgloss.Style
 	compactFaintStyle  lipgloss.Style
+
+	// Framed input composer styles.
+	composerFocusedStyle   lipgloss.Style
+	composerBlurredStyle   lipgloss.Style
+	composerBusyStyle      lipgloss.Style
+	promptDotsFocusedStyle lipgloss.Style
+	promptDotsBlurredStyle lipgloss.Style
+	promptBadgeStyle       lipgloss.Style
+	composerHintStyle      lipgloss.Style
+
+	// Structured sidebar styles.
+	sidebarPanelStyle        lipgloss.Style
+	sidebarDividerStyle      lipgloss.Style
+	sidebarDividerFocusStyle lipgloss.Style
+	sidebarSectionTitleStyle lipgloss.Style
+	sidebarRuleStyle         lipgloss.Style
+	sidebarValueStyle        lipgloss.Style
+	sidebarMutedStyle        lipgloss.Style
+	sidebarAccentStyle       lipgloss.Style
+	sidebarOnlineDotStyle    lipgloss.Style
+	sidebarPlanDoneStyle     lipgloss.Style
+	sidebarPlanActiveStyle   lipgloss.Style
+	sidebarPlanPendingStyle  lipgloss.Style
+
+	// Transcript card & rail styles.
+	userCardStyle     lipgloss.Style
+	toolRailStyle     lipgloss.Style
+	toolDoneRailStyle lipgloss.Style
 )
+
+func overrideOr(override, fallback color.Color) color.Color {
+	if override != nil {
+		return override
+	}
+	return fallback
+}
 
 func init() {
 	rebuildStyles()
@@ -290,8 +331,10 @@ func rebuildStyles() {
 		Bold(true)
 
 	// The tool-card body sits indented on the less-visible
-	// surface; params render faint inside it.
+	// surface with a left accent rail; params render faint inside it.
 	toolBodyStyle = lipgloss.NewStyle().
+		Border(lipgloss.NormalBorder(), false, false, false, true).
+		BorderForeground(colorToolFg).
 		Background(activeTheme.Tokens.BgLessVisible).
 		Padding(0, rowPadCompact).
 		MarginLeft(indentGutter)
@@ -360,6 +403,12 @@ func rebuildStyles() {
 		mouth: lipgloss.NewStyle().Foreground(colorMascotMouth),
 		tip:   lipgloss.NewStyle().Foreground(colorMascotTip).Bold(true),
 	}
+	mascotBarStyles = mascotStyles{
+		body:  lipgloss.NewStyle().Foreground(colorMascotBody).Background(col.statusBarBg),
+		eye:   lipgloss.NewStyle().Foreground(colorMascotEye).Background(col.statusBarBg).Bold(true),
+		mouth: lipgloss.NewStyle().Foreground(colorMascotMouth).Background(col.statusBarBg),
+		tip:   lipgloss.NewStyle().Foreground(colorMascotTip).Background(col.statusBarBg).Bold(true),
+	}
 
 	// Startup banner tokens.
 	bannerTitleStyle = lipgloss.NewStyle().Foreground(colorText).Bold(true)
@@ -368,14 +417,134 @@ func rebuildStyles() {
 
 	bannerHintStyle = lipgloss.NewStyle().Foreground(colorMutedFg).Italic(true)
 
-	// Pill text contrasts with own background, not app background.
-	chipTextStyle = lipgloss.NewStyle().Foreground(colorBg).Bold(true).Padding(0, rowPadCompact)
+	bannerCardStyle = lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(colorBorder).
+		Background(col.surface).
+		Padding(1, 3)
 
-	chipVersionStyle = chipTextStyle.Background(colorAccent)
-	chipProviderStyle = chipTextStyle.Background(colorSuccess)
-	chipModelStyle = chipTextStyle.Background(colorWarning)
+	bannerDividerStyle = lipgloss.NewStyle().
+		Foreground(colorBorder).
+		Background(col.surface)
+
+	bannerKeyStyle = lipgloss.NewStyle().
+		Foreground(colorAccent).
+		Background(col.surface).
+		Bold(true)
+
+	bannerDescStyle = lipgloss.NewStyle().
+		Foreground(colorMutedFg).
+		Background(col.surface)
+
+	// Soft-tinted pills for metadata chips.
+	chipTextStyle = lipgloss.NewStyle().Background(col.userBg).Bold(true).Padding(0, rowPadCompact)
+
+	chipVersionStyle = chipTextStyle.Foreground(colorAccent)
+	chipProviderStyle = chipTextStyle.Foreground(colorSuccess)
+	chipModelStyle = chipTextStyle.Foreground(colorWarning)
 
 	compactTitleStyle = lipgloss.NewStyle().Foreground(colorAccent).Bold(true)
 	compactMutedStyle = lipgloss.NewStyle().Foreground(colorMutedFg)
 	compactFaintStyle = lipgloss.NewStyle().Foreground(colorMutedFg)
+
+	// Framed input composer styles.
+	t := activeTheme.Tokens
+	ov := activeTheme.Overrides
+	composerFocusedStyle = lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(overrideOr(ov.ShellBorderFocused, t.Primary)).
+		Background(t.BgLessVisible).
+		Padding(0, rowPadCompact)
+
+	composerBlurredStyle = lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(overrideOr(ov.ShellBorderBlurred, t.Separator)).
+		Background(t.BgLessVisible).
+		Padding(0, rowPadCompact)
+
+	composerBusyStyle = lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(t.Warning).
+		Background(t.BgLessVisible).
+		Padding(0, rowPadCompact)
+
+	promptDotsFocusedStyle = lipgloss.NewStyle().
+		Foreground(overrideOr(ov.PromptDotsFocused, t.Primary)).
+		Background(t.BgLessVisible).
+		Bold(true)
+
+	promptDotsBlurredStyle = lipgloss.NewStyle().
+		Foreground(overrideOr(ov.PromptDotsBlurred, t.FgMostSubtle)).
+		Background(t.BgLessVisible)
+
+	promptBadgeStyle = lipgloss.NewStyle().
+		Foreground(overrideOr(ov.PromptBadgeFg, t.OnPrimary)).
+		Background(overrideOr(ov.PromptBadgeBg, t.Warning)).
+		Bold(true)
+
+	composerHintStyle = lipgloss.NewStyle().
+		Foreground(t.FgMostSubtle).
+		Background(t.BgLessVisible)
+
+	// Structured sidebar styles.
+	sidebarPanelStyle = lipgloss.NewStyle().
+		Background(t.BgLeastVisible).
+		Padding(0, rowPadCompact)
+
+	sidebarDividerStyle = lipgloss.NewStyle().
+		Foreground(t.Separator)
+
+	sidebarDividerFocusStyle = lipgloss.NewStyle().
+		Foreground(t.Primary)
+
+	sidebarSectionTitleStyle = lipgloss.NewStyle().
+		Foreground(t.FgMoreSubtle).
+		Background(t.BgLeastVisible).
+		Bold(true)
+
+	sidebarRuleStyle = lipgloss.NewStyle().
+		Foreground(t.Separator).
+		Background(t.BgLeastVisible)
+
+	sidebarValueStyle = lipgloss.NewStyle().
+		Foreground(t.FgBase).
+		Background(t.BgLeastVisible)
+
+	sidebarMutedStyle = lipgloss.NewStyle().
+		Foreground(t.FgMoreSubtle).
+		Background(t.BgLeastVisible)
+
+	sidebarAccentStyle = lipgloss.NewStyle().
+		Foreground(t.Secondary).
+		Background(t.BgLeastVisible).
+		Bold(true)
+
+	sidebarOnlineDotStyle = lipgloss.NewStyle().
+		Foreground(t.Success).
+		Background(t.BgLeastVisible)
+
+	sidebarPlanDoneStyle = lipgloss.NewStyle().
+		Foreground(t.Success).
+		Background(t.BgLeastVisible)
+
+	sidebarPlanActiveStyle = lipgloss.NewStyle().
+		Foreground(t.Primary).
+		Background(t.BgLeastVisible).
+		Bold(true)
+
+	sidebarPlanPendingStyle = lipgloss.NewStyle().
+		Foreground(t.FgMoreSubtle).
+		Background(t.BgLeastVisible)
+
+	// Transcript cards and rails.
+	userCardStyle = lipgloss.NewStyle().
+		Background(col.userBg).
+		Foreground(colorText).
+		Padding(0, rowPadCompact)
+
+	toolRailStyle = lipgloss.NewStyle().
+		Foreground(colorToolFg)
+
+	toolDoneRailStyle = lipgloss.NewStyle().
+		Foreground(colorSuccess)
 }

@@ -254,13 +254,15 @@ type Model struct {
 
 func promptTextareaStyles() textarea.Styles {
 	t := activeTheme.Tokens
+	bg := lipgloss.NewStyle().Background(t.BgLessVisible)
 	state := textarea.StyleState{
-		Text:        lipgloss.NewStyle().Foreground(t.FgBase),
-		Placeholder: lipgloss.NewStyle().Foreground(t.FgSubtle),
-		Selection:   lipgloss.NewStyle().Background(t.BgLessVisible),
+		Base:        bg,
+		Text:        lipgloss.NewStyle().Foreground(t.FgBase).Background(t.BgLessVisible),
+		Placeholder: lipgloss.NewStyle().Foreground(t.FgSubtle).Background(t.BgLessVisible),
+		Selection:   lipgloss.NewStyle().Background(t.BgMostVisible),
 	}
 	blurred := state
-	blurred.Text = lipgloss.NewStyle().Foreground(t.FgSubtle)
+	blurred.Text = lipgloss.NewStyle().Foreground(t.FgSubtle).Background(t.BgLessVisible)
 	return textarea.Styles{
 		Focused: state, Blurred: blurred,
 		Cursor: textarea.CursorStyle{Color: t.Primary, Shape: tea.CursorBlock, Blink: true},
@@ -362,7 +364,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.setFocus(focusEditor)
 		}
 		m.sidebarOffset = min(m.sidebarOffset, m.sidebarMaxOffset())
-		m.textarea.SetWidth(max(1, g.chatWidth-cellWidth(promptColumn(false))))
+		taHeight := 3
+		if m.height <= 12 {
+			taHeight = 1
+		}
+		m.textarea.SetHeight(taHeight)
+		m.textarea.SetWidth(max(1, g.chatWidth-cellWidth(promptColumn(false))-4))
 		vpH := m.viewportHeight()
 
 		atBottom := m.ready && m.viewport.AtBottom()
@@ -979,9 +986,20 @@ func (m Model) render() string {
 	chat = lipgloss.JoinVertical(lipgloss.Left, chat, m.renderInputAreaWithPopup())
 	if !g.compact {
 		chatW := max(1, g.chatWidth)
-		sidebar := m.renderSidebar(g.sidebarWidth-1, max(1, m.height-7))
 		chat = lipgloss.NewStyle().Width(chatW).Render(chat)
-		chat = lipgloss.JoinHorizontal(lipgloss.Top, chat, "  ", sidebar)
+		paneH := max(1, lipgloss.Height(chat))
+		sidebar := m.renderSidebar(g.sidebarWidth-1, paneH)
+		divStyle := sidebarDividerStyle
+		if m.focus == focusSidebar {
+			divStyle = sidebarDividerFocusStyle
+		}
+		divLines := make([]string, paneH)
+		glyph := divStyle.Render("│")
+		for i := range divLines {
+			divLines[i] = glyph + " "
+		}
+		divider := strings.Join(divLines, "\n")
+		chat = lipgloss.JoinHorizontal(lipgloss.Top, chat, divider, sidebar)
 	} else {
 		chat = lipgloss.JoinVertical(lipgloss.Left, m.renderCompactHeader(g.chatWidth), "", chat)
 	}
@@ -996,13 +1014,14 @@ func (m Model) render() string {
 		return placeModal(base, m.renderApprovalModal(), m.width, m.height)
 	}
 	if kind, ok := m.overlays.top(); ok {
+		dlgW := max(30, min(80, m.width-4))
 		switch kind {
 		case overlayPalette:
-			return placeModal(base, modalOverlayStyle.Render(m.palette.View()), m.width, m.height)
+			return placeModal(base, dialogFrame("Command Palette", dialogNormal, m.palette.View(), dlgW), m.width, m.height)
 		case overlayPicker:
-			return placeModal(base, modalOverlayStyle.Render(m.modelPicker.View()), m.width, m.height)
+			return placeModal(base, dialogFrame("Select Model", dialogNormal, m.modelPicker.View(), dlgW), m.width, m.height)
 		case overlaySession:
-			return placeModal(base, modalOverlayStyle.Render(m.sessionPicker.View()), m.width, m.height)
+			return placeModal(base, dialogFrame("Sessions", dialogNormal, m.sessionPicker.View(), dlgW), m.width, m.height)
 		case overlayQuit:
 			return placeModal(base, m.renderQuitDialog(), m.width, m.height)
 		case overlayTheme:
@@ -1024,7 +1043,7 @@ func (m *Model) renderStatusBar() string {
 	now := msgNow()
 
 	// Mascot has no textual fallback, so it's dropped last; model id truncates first.
-	head := m.mascot.inline(now, mascotFaceStyles) +
+	head := m.mascot.inline(now, mascotBarStyles) +
 		statusSeparator + statusProviderStyle.Render(m.providerName)
 	if m.readOnlyTurn {
 		head = badge("READONLY", activeTheme.Tokens.Info) + " " + head
@@ -1147,15 +1166,42 @@ func formatTokenCount(n int) string {
 func (m *Model) renderInputArea() string {
 	badge := m.streaming && (m.queuedSteer > 0 || m.queuedTurnCount() > 0)
 	prompt := promptColumn(badge)
+	focused := m.focus == focusEditor || m.focus == focusNone
+
+	promptStyle := promptDotsBlurredStyle
+	if focused {
+		promptStyle = promptDotsFocusedStyle
+	}
+	if badge {
+		promptStyle = promptBadgeStyle
+	}
+	contPrefix := lipgloss.NewStyle().Background(activeTheme.Tokens.BgLessVisible).Render(strings.Repeat(" ", cellWidth(prompt)))
+	styledPrompt := promptStyle.Render(prompt)
+
 	lines := strings.Split(strings.TrimRight(m.textarea.View(), "\n"), "\n")
 	for i, line := range lines {
-		if i == 0 && badge {
-			lines[i] = " !  " + line
+		if i == 0 {
+			lines[i] = styledPrompt + line
+		} else if badge {
+			lines[i] = contPrefix + line
 		} else {
-			lines[i] = prompt + line
+			lines[i] = styledPrompt + line
 		}
 	}
-	return lipgloss.NewStyle().Foreground(colorText).Width(max(1, m.chatContentWidth())).Render(strings.Join(lines, "\n"))
+
+	if focused && !m.streaming && m.height >= 18 && m.chatContentWidth() >= 48 && strings.TrimSpace(m.textarea.Value()) == "" {
+		innerW := max(1, m.chatContentWidth()-4)
+		hint := truncateToWidth("    @ file · / commands · Enter send · Shift+Enter newline", innerW)
+		lines = append(lines, composerHintStyle.Render(hint))
+	}
+
+	frame := composerBlurredStyle
+	if badge {
+		frame = composerBusyStyle
+	} else if focused {
+		frame = composerFocusedStyle
+	}
+	return frame.Width(max(1, m.chatContentWidth())).Render(strings.Join(lines, "\n"))
 }
 
 // renderInputAreaWithPopup prepends the @file completion popup above the prompt
@@ -1165,7 +1211,19 @@ func (m *Model) renderInputAreaWithPopup() string {
 	area := m.renderInputArea()
 	if m.fileComp.open {
 		if popup := m.renderFileCompletion(); popup != "" {
-			area = lipgloss.JoinVertical(lipgloss.Left, popup, area)
+			tk := activeTheme.Tokens
+			header := lipgloss.NewStyle().
+				Foreground(tk.Primary).
+				Background(tk.BgLeastVisible).
+				Bold(true).
+				Render("@ files")
+			framed := lipgloss.NewStyle().
+				Border(lipgloss.RoundedBorder()).
+				BorderForeground(tk.Primary).
+				Background(tk.BgLeastVisible).
+				Padding(0, 1).
+				Render(header + "\n" + popup)
+			area = lipgloss.JoinVertical(lipgloss.Left, framed, area)
 		}
 	}
 	return area
@@ -1291,15 +1349,22 @@ func truncateToWidth(text string, width int) string {
 func (m *Model) renderMessage(msg ChatMessage) string {
 	switch msg.Role {
 	case RoleUser:
-		return userLabelStyle.Render(msg.Label) + "\n" + msg.Content
+		content := msg.Content
+		if strings.ContainsAny(content, " \t") {
+			cardW := max(4, min(m.chatLineWidth(), 100))
+			innerW := max(1, cardW-userCardStyle.GetHorizontalFrameSize())
+			content = ansi.Wordwrap(content, innerW, "")
+		}
+		return userLabelStyle.Render(msg.Label) + "\n" + userCardStyle.Render(content)
 	case RoleAssistant:
-		return asstLabelStyle.Render(msg.Label) + "\n" + m.renderMarkdown(msg.Content)
+		return asstLabelStyle.Render("✦ "+msg.Label) + "\n" + m.renderMarkdown(msg.Content)
 	case RoleTool:
 		labelStyle := toolLabelStyle
 		if msg.Done {
 			labelStyle = toolDoneLabelStyle
 		}
-		body := labelStyle.Render(msg.Label)
+		label := strings.Replace(msg.Label, "🔧 ", "⚙ ", 1)
+		body := labelStyle.Render(label)
 		if msg.Content != "" {
 			content := msg.Content
 			if msg.wrap {
@@ -1437,6 +1502,17 @@ func (m *Model) approvalPage() (view string, page, last int) {
 	return dialogFrame("Tool Approval Required", dialogNormal, content, width), page, last
 }
 
+func dimCanvas(s string) string {
+	if capabilities.NoColor || capabilities.Dumb {
+		return s
+	}
+	lines := strings.Split(s, "\n")
+	for i, ln := range lines {
+		lines[i] = "\x1b[2m" + ln + "\x1b[22m"
+	}
+	return strings.Join(lines, "\n")
+}
+
 func placeModal(base, modal string, totalW, totalH int) string {
 	// Clamp first; Place bails when oversized, then overlay so transcript stays visible.
 	clamped := lipgloss.NewStyle().
@@ -1444,7 +1520,8 @@ func placeModal(base, modal string, totalW, totalH int) string {
 		MaxHeight(max(1, totalH)).
 		Render(modal)
 
-	canvas := lipgloss.Place(totalW, totalH, lipgloss.Left, lipgloss.Top, base,
+	dimmed := dimCanvas(base)
+	canvas := lipgloss.Place(totalW, totalH, lipgloss.Left, lipgloss.Top, dimmed,
 		lipgloss.WithWhitespaceChars(" "),
 		lipgloss.WithWhitespaceStyle(lipgloss.NewStyle().Background(colorBg)),
 	)

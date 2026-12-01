@@ -10,39 +10,53 @@ import (
 
 // Mascot leads so the user learns to read it before needing the name.
 func renderBanner(providerName, modelName, version string, termWidth int) string {
-	if termWidth > 0 && termWidth < mascotHeroWidth+4 {
+	if termWidth > 0 && termWidth < 54 {
 		return renderCompactBanner(providerName, modelName, version, termWidth)
 	}
 
 	hero := newMascot().rest().hero(time.Now(), mascotFaceStyles)
 
-	title := bannerTitleStyle.Render("GoCode")
+	title := gradientWordmark(20)
 	tagline := bannerTaglineStyle.Render("terminal coding agent")
+	chips := renderSessionChips(providerName, modelName, version)
 
-	// Align name/tagline with the face so the pair reads as one unit.
+	// Align name/tagline/chips beside the mascot portrait so the pair reads as one unit.
+	rightCol := lipgloss.JoinVertical(
+		lipgloss.Left,
+		"",
+		title,
+		tagline,
+		"",
+		chips,
+	)
 	meta := lipgloss.JoinHorizontal(
 		lipgloss.Top,
 		lipgloss.NewStyle().Width(mascotHeroWidth+2).Render(hero),
-		lipgloss.JoinVertical(lipgloss.Left, "", "", title, tagline),
+		"  ",
+		rightCol,
 	)
 
-	block := lipgloss.JoinVertical(
+	grid := renderBannerQuickStart()
+	innerW := max(lipgloss.Width(meta), lipgloss.Width(grid))
+	divider := bannerDividerStyle.Render(strings.Repeat("─", innerW))
+
+	cardBody := lipgloss.JoinVertical(
 		lipgloss.Left,
-		"",
 		meta,
 		"",
-		renderSessionChips(providerName, modelName, version),
+		divider,
 		"",
-		renderBannerHints(),
+		grid,
 	)
 
-	if termWidth > mascotHeroWidth {
-		block = lipgloss.NewStyle().
+	card := bannerCardStyle.Render(cardBody)
+	if termWidth > lipgloss.Width(card) {
+		card = lipgloss.NewStyle().
 			Width(termWidth).
 			Align(lipgloss.Center).
-			Render(block)
+			Render(card)
 	}
-	return block
+	return "\n" + card
 }
 
 var mascotHeroWidth = lipgloss.Width(stripANSI(mascotFaceStyles.body.Render("  ╭─────╮")))
@@ -56,11 +70,31 @@ func renderSessionChips(providerName, modelName, version string) string {
 		return style.Render(label + value)
 	}
 
-	return "  " + strings.Join([]string{
+	var parts []string
+	for _, s := range []string{
 		chip(chipVersionStyle, "v", version),
 		chip(chipProviderStyle, "", providerName),
 		chip(chipModelStyle, "", modelName),
-	}, " ")
+	} {
+		if s != "" {
+			parts = append(parts, s)
+		}
+	}
+	return strings.Join(parts, " ")
+}
+
+func renderBannerQuickStart() string {
+	entry := func(key, desc string) string {
+		k := bannerKeyStyle.Render(fmt.Sprintf("%-9s", key))
+		d := bannerDescStyle.Render(fmt.Sprintf("%-16s", desc))
+		return k + " " + d
+	}
+	rows := []string{
+		entry("@file", "attach context") + "   " + entry("/model", "switch model"),
+		entry("/theme", "change theme") + "   " + entry("/sessions", "resume session"),
+		entry("Ctrl+K", "command palette") + "   " + entry("/help", "all commands"),
+	}
+	return strings.Join(rows, "\n")
 }
 
 // Kept to one line so it can't wrap and push the input box off screen.

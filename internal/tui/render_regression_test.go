@@ -6,6 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/mevarx/GoCode/internal/tools"
 )
 
 func TestClippedToolOutputDoesNotLeakBackground(t *testing.T) {
@@ -111,8 +112,69 @@ func TestPromptAndTranscriptRepaintOnThemePreview(t *testing.T) {
 	if !strings.Contains(prompt, sgrFg(activeTheme.Tokens.FgSubtle)) || strings.Contains(prompt, "\x1b[40m") {
 		t.Errorf("prompt still uses the default black textarea colors: %q", prompt)
 	}
-	if !strings.HasPrefix(stripANSI(prompt), "::: Type your message") {
-		t.Error("textarea still paints a second prompt inside the GoCode prompt")
+	if !strings.Contains(stripANSI(prompt), "::: Type your message") {
+		t.Error("framed composer missing GoCode prompt")
+	}
+}
+
+func TestFramedComposerReflectsFocusAndBusyState(t *testing.T) {
+	restoreTheme(t)
+	m := drive(newTestModel(nil), tea.WindowSizeMsg{Width: 100, Height: 30})
+	m.setFocus(focusEditor)
+	focused := m.renderInputArea()
+	if !strings.Contains(focused, "╭") || !strings.Contains(stripANSI(focused), "@ file") {
+		t.Fatalf("focused composer missing rounded frame or hints:\n%s", focused)
+	}
+	m.setFocus(focusMain)
+	blurred := m.renderInputArea()
+	if focused == blurred {
+		t.Error("composer did not visually distinguish focused and blurred states")
+	}
+	m.streaming = true
+	m.queuedSteer = 1
+	busy := m.renderInputArea()
+	if !strings.Contains(stripANSI(busy), " !  ") {
+		t.Errorf("busy composer missing steer badge:\n%s", stripANSI(busy))
+	}
+}
+
+func TestSidebarShowsProgressBarAndPlanChecklist(t *testing.T) {
+	restoreTheme(t)
+	m := drive(newTestModel(nil), tea.WindowSizeMsg{Width: 140, Height: 40})
+	m.lastTurn.PromptTokens = 500
+	m.lastTurn.CompletionTokens = 120
+	m.lastTurn.ContextTokens = 2500
+	m.lastTurn.ContextBudget = 10000
+	m.planStore = tools.NewPlanStore()
+	m.planStore.Replace([]tools.PlanItem{
+		{ID: "1", Text: "Read code", Status: tools.PlanStatusDone},
+		{ID: "2", Text: "Edit file", Status: tools.PlanStatusInProgress},
+		{ID: "3", Text: "Run tests", Status: tools.PlanStatusPending},
+	})
+	out := stripANSI(m.renderSidebar(31, 36))
+	for _, want := range []string{"CONTEXT", "━", "25%", "1/3 done", "✓ Read code", "▸ Edit file", "○ Run tests"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("sidebar missing %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestModalOverlaysUseUnifiedDialogFrame(t *testing.T) {
+	restoreTheme(t)
+	for _, tc := range []struct {
+		kind  overlayKind
+		title string
+	}{
+		{overlayPalette, "Command Palette"},
+		{overlayPicker, "Select Model"},
+		{overlaySession, "Sessions"},
+	} {
+		m := drive(newTestModel(nil), tea.WindowSizeMsg{Width: 100, Height: 30})
+		m.overlays.push(tc.kind)
+		out := stripANSI(m.View().Content)
+		if !strings.Contains(out, tc.title) || !strings.Contains(out, "╱") {
+			t.Errorf("overlay %v missing unified dialog frame title/rule %q", tc.kind, tc.title)
+		}
 	}
 }
 

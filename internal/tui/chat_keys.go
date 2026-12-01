@@ -283,5 +283,7 @@ func osc52Sequence(content string) string {
 
 // collapseAffordance is the hint line appended to a collapsed long item.
 func collapseAffordance(hidden int) string {
-	return fmt.Sprintf("… (+%d lines, space to expand)", hidden)
+	return lipgloss.NewStyle().
+		Foreground(activeTheme.Tokens.FgMoreSubtle).
+		Render(fmt.Sprintf("─── ▾ +%d lines · space to expand ───", hidden))
 }

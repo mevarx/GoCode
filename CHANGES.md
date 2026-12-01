@@ -1,7 +1,14 @@
 # GoCode Changelog
 
-### Unreleased
+### v0.8.2 — 2026-12-01
 
+A major TUI visual overhaul inspired by OpenCode / Crush, plus scrollback and stream-ordering fixes. Full notes: `docs/releases/v0.8.2.md`.
+
+- **Framed Input Composer & `@file` Popup** — wrapped the prompt in a rounded `BgLessVisible` surface card whose border and prompt dots reflect focus (`Primary`), blur (`Separator`), and queued-steer/busy (`Warning`) states, with an inline shortcut hint strip when empty and a rounded `@ files` completion popup above it.
+- **Structured Sidebar & Compact Header** — added a full-height vertical divider (`│`) that highlights when the sidebar is focused, elevated `BgLeastVisible` panel styling, gradient `╱` header rules, `MODEL`/`CONTEXT`/`SESSION`/`plan`/`mcp` section headers, Unicode progress bars (`━`/`░`) for context usage and plan completion, live plan checklist items (`✓`, `▸`, `○`), and MCP status dots (`●`).
+- **Redesigned Chat & Tool Cards** — rendered user prompts inside tinted `userCardStyle` blocks, prefixed assistant turns with `✦ GoCode`, gave tool card bodies a left accent rail with `⚙` display icons, and styled `collapseAffordance` as a subtle divider (`─── ▾ +N lines · space to expand ───`).
+- **Welcome Hero & Status Bar** — redesigned the startup banner into a centered rounded hero card pairing the mascot portrait with the gradient `GoCode` wordmark, soft-tinted metadata chips, and a 2-column quick-start command grid; updated `renderStatusBar()` to paint the inline mascot on `statusBarBg` with no background gaps.
+- **Unified Modals & Dimmed Backdrop** — routed the Command Palette, Model Picker, and Session Picker through `dialogFrame` (matching Approval, Quit, and Theme modals) and added `dimCanvas()` in `placeModal()` to soften the background transcript behind open dialogs.
 - **Terminal scrollback** — wheel and Page Up/Down keep their position through tool updates and turn completion. The visible selection follows scrolling, and expanding a long item no longer jumps to its end.
 - **Terminal rendering** — provider lists and command errors wrap without leaking ANSI styles. The status bar shows navigation and completion hints, and theme previews recolor the prompt and transcript together.
 - **Stream ordering** — the TUI uses one event reader and finalizes assistant text before the next tool card, preventing out-of-order updates and repeated text.

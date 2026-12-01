@@ -307,7 +307,7 @@ func (m *Model) renderFileCompletion() string {
 		w, _ := fileCompGeometry([]string{label})
 		row := " " + truncateToWidth(label, w-2)
 		row += strings.Repeat(" ", max(0, w-lipgloss.Width(row)))
-		return lipgloss.NewStyle().Background(tk.BgLessVisible).Foreground(tk.FgMoreSubtle).Render(row)
+		return lipgloss.NewStyle().Background(tk.BgLeastVisible).Foreground(tk.FgMoreSubtle).Render(row)
 	}
 	start, window := m.fileWindow()
 	w, h := fileCompGeometry(window)
@@ -317,9 +317,9 @@ func (m *Model) renderFileCompletion() string {
 		item := window[h-1-i]
 		row := " " + truncateToWidth(item, w-2)
 		row += strings.Repeat(" ", max(0, w-lipgloss.Width(row)))
-		style := lipgloss.NewStyle().Background(tk.BgLessVisible).Foreground(tk.FgBase)
+		style := lipgloss.NewStyle().Background(tk.BgLeastVisible).Foreground(tk.FgBase)
 		if idx == fc.sel {
-			style = style.Background(tk.Primary).Foreground(tk.OnPrimary)
+			style = style.Background(tk.Primary).Foreground(tk.OnPrimary).Bold(true)
 		}
 		rows[i] = style.Render(row)
 	}
