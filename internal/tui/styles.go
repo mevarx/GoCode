@@ -17,8 +17,6 @@ const (
 	indentGutter = 2
 	// One space reads as padding, two as a panel.
 	rowPadCompact = 1
-	// Extra space makes buttons look pressable.
-	rowPadAction = 2
 	// Matching weights so rules/dividers read as one UI language.
 	separatorGlyph = "─"
 	statusSepGlyph = "│"
