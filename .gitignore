@@ -1,6 +1,7 @@
 /bin/
 /gocode
 *.exe
+*.exe~
 .env
 config.local.toml
 dist/
