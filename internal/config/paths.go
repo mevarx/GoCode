@@ -80,5 +80,10 @@ func ensurePrivateDir(dir string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
+	// Windows ignores POSIX 0700 bits and uses ACL inheritance; calling
+	// os.Chmod on an existing AppData directory can fail with Access denied.
+	if runtime.GOOS == "windows" {
+		return nil
+	}
 	return os.Chmod(dir, 0o700)
 }

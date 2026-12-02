@@ -25,7 +25,7 @@ func TestStatusBarAlwaysShowsTheMascot(t *testing.T) {
 			}
 
 			got := stripANSI(m.renderStatusBar())
-			if !strings.Contains(got, "(") || !strings.Contains(got, ")") {
+			if !strings.Contains(got, "[") || !strings.Contains(got, "]") {
 				t.Errorf("width %d streaming=%v: mascot missing from status bar: %q",
 					w, streaming, got)
 			}

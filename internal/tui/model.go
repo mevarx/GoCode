@@ -120,10 +120,11 @@ type Model struct {
 	spans         []itemSpan
 	sidebarOffset int
 
-	// @file completion popup and status toast.
-	fileComp fileCompletion
-	toast    toastState
-	toastSeq int
+	// @file completion popup, inline /help popup, and status toast.
+	fileComp  fileCompletion
+	helpPopup helpPopup
+	toast     toastState
+	toastSeq  int
 
 	// persistent prompt history (opt-in via enablePersistentHistory).
 	historyFile    string
@@ -223,8 +224,15 @@ type Model struct {
 
 	// lastTurn is the most recent finished turn's summary, shown in the status
 	// bar; turnStarted is when the running turn began (zero when idle).
-	lastTurn    agent.TurnMetrics
-	turnStarted time.Time
+	lastTurn                agent.TurnMetrics
+	turnStarted             time.Time
+	sessionStarted          time.Time
+	streamChars             int
+	lastTurnTokPerSec       float64
+	sessionPromptTokens     int
+	sessionCompletionTokens int
+	lastQuota               *provider.Quota
+	sysStatus               systemStatus
 
 	// motion is the [tui] animation preference; the live policy is resolved
 	// per call against the terminal's reduced-motion signal.
@@ -249,7 +257,8 @@ type Model struct {
 	// viewportFlushes counts transcript applications; coalescing tests read it.
 	viewportFlushes int
 
-	cancelRequested bool
+	cancelRequested    bool
+	pendingClearScreen bool
 }
 
 func promptTextareaStyles() textarea.Styles {
@@ -258,11 +267,15 @@ func promptTextareaStyles() textarea.Styles {
 	state := textarea.StyleState{
 		Base:        bg,
 		Text:        lipgloss.NewStyle().Foreground(t.FgBase).Background(t.BgLessVisible),
+		CursorLine:  lipgloss.NewStyle().Foreground(t.FgBase).Background(t.BgLessVisible),
+		EndOfBuffer: lipgloss.NewStyle().Foreground(t.FgMostSubtle).Background(t.BgLessVisible),
 		Placeholder: lipgloss.NewStyle().Foreground(t.FgSubtle).Background(t.BgLessVisible),
+		Prompt:      bg,
 		Selection:   lipgloss.NewStyle().Background(t.BgMostVisible),
 	}
 	blurred := state
 	blurred.Text = lipgloss.NewStyle().Foreground(t.FgSubtle).Background(t.BgLessVisible)
+	blurred.CursorLine = lipgloss.NewStyle().Foreground(t.FgSubtle).Background(t.BgLessVisible)
 	return textarea.Styles{
 		Focused: state, Blurred: blurred,
 		Cursor: textarea.CursorStyle{Color: t.Primary, Shape: tea.CursorBlock, Blink: true},
@@ -273,7 +286,7 @@ func NewModel(providerName, modelName, version, workspaceRoot string, bridge *Ap
 	ta := textarea.New()
 	ta.SetStyles(promptTextareaStyles())
 	ta.Prompt = "" // GoCode renders its own prompt column.
-	ta.Placeholder = "Type your message… (Enter to send, Shift+Enter for newline)"
+	ta.Placeholder = "Ask GoCode anything…"
 	ta.Focus()
 	ta.CharLimit = 0
 	ta.SetWidth(80)
@@ -289,28 +302,29 @@ func NewModel(providerName, modelName, version, workspaceRoot string, bridge *Ap
 	themes := newThemePickerList(nil, 80, 24)
 
 	return Model{
-		streamBuf:     &strings.Builder{},
-		textarea:      ta,
-		mascot:        newMascot(),
-		providerName:  providerName,
-		modelName:     modelName,
-		version:       version,
-		workspaceRoot: workspaceRoot,
-		modelPicker:   picker,
-		palette:       palette,
-		paletteItems:  paletteItems,
-		sessionPicker: sessions,
-		themePicker:   themes,
-		bridge:        bridge,
-		inputCh:       inputCh,
-		steerCh:       steerCh,
-		outputCh:      outputCh,
-		cancelCh:      cancelCh,
-		pendingTools:  make(map[string]*toolCard),
-		sessionGrants: make(map[string]bool),
-		motion:        motion,
-		themeName:     activeTheme.Name,
-		focusedItem:   -1,
+		streamBuf:      &strings.Builder{},
+		textarea:       ta,
+		mascot:         newMascot(),
+		providerName:   providerName,
+		modelName:      modelName,
+		version:        version,
+		workspaceRoot:  workspaceRoot,
+		modelPicker:    picker,
+		palette:        palette,
+		paletteItems:   paletteItems,
+		sessionPicker:  sessions,
+		themePicker:    themes,
+		bridge:         bridge,
+		inputCh:        inputCh,
+		steerCh:        steerCh,
+		outputCh:       outputCh,
+		cancelCh:       cancelCh,
+		pendingTools:   make(map[string]*toolCard),
+		sessionGrants:  make(map[string]bool),
+		motion:         motion,
+		themeName:      activeTheme.Name,
+		focusedItem:    -1,
+		sessionStarted: msgNow(),
 	}
 }
 
@@ -332,12 +346,22 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case agentTurnStartMsg:
 		m.turnStarted = msgNow()
+		m.streamChars = 0
 		m.readOnlyTurn = false
 		cmds = append(cmds, m.listenOutput())
 
 	case agentTurnMetricsMsg:
 		if msg.metrics != nil {
 			m.lastTurn = *msg.metrics
+			m.sessionPromptTokens += msg.metrics.PromptTokens
+			m.sessionCompletionTokens += msg.metrics.CompletionTokens
+			if msg.metrics.Quota != nil {
+				q := *msg.metrics.Quota
+				m.lastQuota = &q
+			}
+			if msg.metrics.CompletionTokens > 0 && msg.metrics.Elapsed > 0 {
+				m.lastTurnTokPerSec = float64(msg.metrics.CompletionTokens) / msg.metrics.Elapsed.Seconds()
+			}
 		}
 		if msg.cancelled {
 			// a queued turn was settled before it ran. Show the terminal
@@ -346,6 +370,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.reflow()
 		}
 		cmds = append(cmds, m.listenOutput())
+
+	case sysStatusMsg:
+		m.sysStatus = msg.status
 
 	case tea.WindowSizeMsg:
 		oldWidth, oldHeight := m.width, m.height
@@ -365,8 +392,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.sidebarOffset = min(m.sidebarOffset, m.sidebarMaxOffset())
 		taHeight := 3
-		if m.height <= 12 {
+		if m.height <= 14 {
 			taHeight = 1
+		} else if m.height <= 22 {
+			taHeight = 2
 		}
 		m.textarea.SetHeight(taHeight)
 		m.textarea.SetWidth(max(1, g.chatWidth-cellWidth(promptColumn(false))-4))
@@ -382,6 +411,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.ready = true
 			// The prompt owns the keyboard once the UI is ready.
 			m.setFocus(focusEditor)
+			cmds = append(cmds, m.refreshSystemStatusCmd())
 		} else {
 			m.viewport.SetWidth(max(1, g.chatWidth))
 			m.viewport.SetHeight(vpH)
@@ -405,8 +435,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case agentChunkMsg:
 		m.mascot.setState(mascotWorking, msgNow())
+		sanitized := safetext.Sanitize(msg.delta)
+		m.streamChars += len(sanitized)
 		// Strip escapes at ingestion so the stream buffer never holds them.
-		m.streamBuf.WriteString(safetext.Sanitize(msg.delta))
+		m.streamBuf.WriteString(sanitized)
 		// Adopt the new text into the display buffer: with pacing off (the
 		// default) it renders on arrival; with pacing on the shared tick
 		// advances the reveal. Either way one clock tick applies a single
@@ -468,7 +500,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.dirty {
 			m.flushNow()
 		}
-		cmds = append(cmds, m.listenOutput())
+		cmds = append(cmds, m.listenOutput(), m.refreshSystemStatusCmd())
 
 	case agentToolStartMsg:
 		if m.streaming {
@@ -499,6 +531,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.steeringApplied {
 			m.queuedSteer = 0
 			m.reflow()
+		}
+		if m.pendingClearScreen && msg.name == "GoCode" && !msg.isError && strings.Contains(msg.result, "Session history cleared") {
+			m.pendingClearScreen = false
+			cmds = append(cmds, m.listenOutput())
+			break
 		}
 		if m.streaming {
 			m.mascot.setState(mascotWorking, msgNow())
@@ -646,6 +683,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.MouseWheelMsg:
 		// Modal input must not change the transcript behind the dialog.
 		if m.ready && m.overlays.empty() {
+			if m.helpPopup.open {
+				switch msg.Mouse().Button {
+				case tea.MouseWheelUp:
+					m.moveHelpSel(-1)
+				case tea.MouseWheelDown:
+					m.moveHelpSel(1)
+				}
+				break
+			}
 			switch msg.Mouse().Button {
 			case tea.MouseWheelUp:
 				m.scrollTranscript(-mouseWheelLines)
@@ -804,11 +850,59 @@ func (m *Model) submitPrompt() tea.Cmd {
 		return m.openSessionPicker()
 	}
 
+	if strings.EqualFold(input, "/help") {
+		m.textarea.Reset()
+		m.openHelpPopup()
+		return nil
+	}
+
+	if strings.EqualFold(input, "/theme") {
+		m.textarea.Reset()
+		m.openThemePicker()
+		return nil
+	}
+
+	if strings.HasPrefix(strings.ToLower(input), "/theme ") {
+		name := strings.TrimSpace(input[len("/theme "):])
+		m.textarea.Reset()
+		if name == "" {
+			m.openThemePicker()
+			return nil
+		}
+		if err := m.ApplyTheme(name); err != nil {
+			return m.showToast(toastError, err.Error())
+		}
+		if err := persistActiveTheme(name); err != nil {
+			return m.showToast(toastWarning, "Theme applied ("+name+"), save failed: "+err.Error())
+		}
+		return m.showToast(toastSuccess, "Theme: "+name)
+	}
+
+	switch strings.ToLower(input) {
+	case "/clear":
+		m.textarea.Reset()
+		m.clearScreen()
+		m.pendingClearScreen = true
+		inputCh := m.inputCh
+		go func() { inputCh <- "/clear" }()
+		return m.showToast(toastSuccess, "Cleared screen & session history")
+	case "/cls", "/clear-screen":
+		m.textarea.Reset()
+		m.clearScreen()
+		return m.showToast(toastInfo, "Screen cleared (session history kept)")
+	}
+
+	engineInput := input
+	if strings.EqualFold(input, "/reset") || strings.EqualFold(input, "/clear-history") {
+		engineInput = "/clear"
+	}
+
 	// Sending a new prompt explicitly returns to the live conversation.
 	m.followBottom()
 	m.addMessage(ChatMessage{Role: RoleUser, Label: "You", Content: input})
 	m.textarea.Reset()
 	m.streaming = true
+	m.streamChars = 0
 	m.streamBuf.Reset()
 	m.revealShown = 0
 	// No tokens yet, so show thinking rather than streaming.
@@ -819,8 +913,26 @@ func (m *Model) submitPrompt() tea.Cmd {
 	m.clockArmed = false
 	m.animating = m.decorativeMotion()
 	inputCh := m.inputCh
-	go func() { inputCh <- input }()
+	go func() { inputCh <- engineInput }()
 	return m.armClockTick()
+}
+
+// clearScreen resets the visible TUI transcript and pending card state without
+// touching the underlying agent session history.
+func (m *Model) clearScreen() {
+	m.messages = nil
+	m.expanded = nil
+	m.hOffset = nil
+	m.spans = nil
+	m.focusedItem = -1
+	m.pendingTools = make(map[string]*toolCard)
+	m.streamBuf.Reset()
+	m.revealShown = 0
+	m.cache.invalidate()
+	if m.ready {
+		m.flushNow()
+		m.viewport.GotoTop()
+	}
 }
 
 // steerPrompt queues mid-turn input as steering: it is applied at the next
@@ -1121,6 +1233,20 @@ func (m *Model) renderWorkingState(now time.Time) string {
 	return statusStreamingStyle.Render(glyphs + renderShimmer(" "+label, now))
 }
 
+// currentTokPerSec returns live tokens/sec during streaming or the settled
+// last-turn throughput when idle.
+func (m *Model) currentTokPerSec(now time.Time) (float64, bool) {
+	if m.streaming && !m.turnStarted.IsZero() && m.streamChars > 0 {
+		if elapsed := now.Sub(m.turnStarted).Seconds(); elapsed >= 0.15 {
+			return (float64(m.streamChars) / 4.0) / elapsed, true
+		}
+	}
+	if m.lastTurnTokPerSec > 0 {
+		return m.lastTurnTokPerSec, true
+	}
+	return 0, false
+}
+
 // renderTurnMetrics builds the compact "elapsed · tokens · ctx%" cluster. A
 // missing measurement is omitted rather than rendered as zero.
 func (m *Model) renderTurnMetrics() string {
@@ -1182,16 +1308,17 @@ func (m *Model) renderInputArea() string {
 	for i, line := range lines {
 		if i == 0 {
 			lines[i] = styledPrompt + line
-		} else if badge {
-			lines[i] = contPrefix + line
 		} else {
-			lines[i] = styledPrompt + line
+			lines[i] = contPrefix + line
 		}
 	}
 
 	if focused && !m.streaming && m.height >= 18 && m.chatContentWidth() >= 48 && strings.TrimSpace(m.textarea.Value()) == "" {
 		innerW := max(1, m.chatContentWidth()-4)
 		hint := truncateToWidth("    @ file · / commands · Enter send · Shift+Enter newline", innerW)
+		if pad := innerW - lipgloss.Width(hint); pad > 0 {
+			hint += strings.Repeat(" ", pad)
+		}
 		lines = append(lines, composerHintStyle.Render(hint))
 	}
 
@@ -1209,6 +1336,11 @@ func (m *Model) renderInputArea() string {
 // yields the popup's rows automatically.
 func (m *Model) renderInputAreaWithPopup() string {
 	area := m.renderInputArea()
+	if m.helpPopup.open {
+		if popup := m.renderHelpPopup(); popup != "" {
+			area = lipgloss.JoinVertical(lipgloss.Left, popup, area)
+		}
+	}
 	if m.fileComp.open {
 		if popup := m.renderFileCompletion(); popup != "" {
 			tk := activeTheme.Tokens

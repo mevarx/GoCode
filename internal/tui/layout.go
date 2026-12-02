@@ -3,8 +3,10 @@ package tui
 import (
 	"fmt"
 	"image/color"
+	"math"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"charm.land/lipgloss/v2"
 
@@ -48,6 +50,10 @@ func (m *Model) updateLayoutEpoch(oldWidth, oldHeight, newWidth, newHeight int) 
 }
 
 func gradientWordmark(width int) string {
+	return gradientWordmarkOn(width, nil)
+}
+
+func gradientWordmarkOn(width int, bg color.Color) string {
 	word := "GoCode"
 	if width < len(word) {
 		word = word[:width]
@@ -55,7 +61,24 @@ func gradientWordmark(width int) string {
 	var b strings.Builder
 	for i, r := range word {
 		c := lipgloss.Blend1D(max(2, len(word)), activeTheme.Tokens.Secondary, activeTheme.Tokens.Primary)[i]
-		b.WriteString(lipgloss.NewStyle().Foreground(c).Bold(true).Render(string(r)))
+		st := lipgloss.NewStyle().Foreground(c).Bold(true)
+		if bg != nil {
+			st = st.Background(bg)
+		}
+		b.WriteString(st.Render(string(r)))
+	}
+	return b.String()
+}
+
+func renderAccentBar(width int, glyph string) string {
+	if width <= 0 {
+		return ""
+	}
+	t := activeTheme.Tokens
+	shades := lipgloss.Blend1D(max(2, width), t.Primary, t.Secondary)
+	var b strings.Builder
+	for i := 0; i < width; i++ {
+		b.WriteString(lipgloss.NewStyle().Foreground(shades[i]).Background(t.BgLeastVisible).Render(glyph))
 	}
 	return b.String()
 }
@@ -65,20 +88,68 @@ func sidebarWordmark(width int, version string) []string {
 		return nil
 	}
 	t := activeTheme.Tokens
-	rule := gradientRule(t.Primary, t.Secondary, width)
-	word := gradientWordmark(width)
-	if version != "" {
-		ver := sidebarMutedStyle.Render("v" + version)
-		gap := width - lipgloss.Width(word) - lipgloss.Width(ver) - 1
+	topBar := renderAccentBar(width, "━")
+	botBar := lipgloss.NewStyle().Foreground(t.Separator).Background(t.BgLeastVisible).Render(strings.Repeat("─", width))
+	prefix := lipgloss.NewStyle().Foreground(t.Primary).Background(t.BgLeastVisible).Bold(true).Render("▸ ")
+	word := prefix + gradientWordmarkOn(max(1, width-2), t.BgLeastVisible)
+	if verStr := formatVersionLabel(version); verStr != "" {
+		ver := sidebarMutedStyle.Render(verStr)
+		gap := width - lipgloss.Width(word) - lipgloss.Width(ver)
 		if gap >= 1 {
-			word = " " + word + sidebarMutedStyle.Render(strings.Repeat(" ", gap)) + ver
-		} else {
-			word = " " + word
+			word = word + sidebarMutedStyle.Render(strings.Repeat(" ", gap)) + ver
 		}
-	} else {
-		word = " " + word
 	}
-	return []string{rule, truncateToWidth(word, width), rule}
+	return []string{topBar, truncateToWidth(word, width), botBar}
+}
+
+// renderSidebarASCIIWave draws a live ASCII equalizer waveform while a turn is
+// streaming with decorative motion enabled, or a calm geometric baseline while idle.
+func (m *Model) renderSidebarASCIIWave(width int, now time.Time) string {
+	if width <= 0 {
+		return ""
+	}
+	t := activeTheme.Tokens
+	bg := t.BgLeastVisible
+	if !m.streaming {
+		core := "───◈───"
+		if width <= lipgloss.Width(core) {
+			return sidebarMutedStyle.Render(truncateToWidth(core, width))
+		}
+		left := (width - lipgloss.Width(core)) / 2
+		right := width - lipgloss.Width(core) - left
+		return sidebarRuleStyle.Render(strings.Repeat("─", left)) +
+			lipgloss.NewStyle().Foreground(t.Primary).Background(bg).Render("───") +
+			lipgloss.NewStyle().Foreground(t.Accent).Background(bg).Bold(true).Render("◈") +
+			lipgloss.NewStyle().Foreground(t.Primary).Background(bg).Render("───") +
+			sidebarRuleStyle.Render(strings.Repeat("─", right))
+	}
+	if !m.decorativeMotion() {
+		core := "━━━◆━━━"
+		if width <= lipgloss.Width(core) {
+			return lipgloss.NewStyle().Foreground(t.Primary).Background(bg).Render(truncateToWidth(core, width))
+		}
+		left := (width - lipgloss.Width(core)) / 2
+		right := width - lipgloss.Width(core) - left
+		return sidebarRuleStyle.Render(strings.Repeat("─", left)) +
+			lipgloss.NewStyle().Foreground(t.Primary).Background(bg).Bold(true).Render(core) +
+			sidebarRuleStyle.Render(strings.Repeat("─", right))
+	}
+
+	bars := []rune{'▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'}
+	phase := float64(clockFrame(now)) * 0.45
+	shades := lipgloss.Blend1D(max(2, width), t.Primary, t.Secondary)
+	var b strings.Builder
+	for i := 0; i < width; i++ {
+		v := 0.5 * (1 + math.Sin(phase+float64(i)*0.55))
+		idx := int(v * float64(len(bars)-1))
+		if idx < 0 {
+			idx = 0
+		} else if idx >= len(bars) {
+			idx = len(bars) - 1
+		}
+		b.WriteString(lipgloss.NewStyle().Foreground(shades[i]).Background(bg).Render(string(bars[idx])))
+	}
+	return b.String()
 }
 
 // contextBarColor picks a semantic colour for the context utilization meter.
@@ -142,17 +213,73 @@ func (m *Model) sidebarLines(innerWidth int) []string {
 	lines := sidebarWordmark(innerWidth, m.version)
 
 	sp := sidebarMutedStyle.Render(" ")
+	now := msgNow()
 	sections := []string{
 		"",
-		sidebarSectionHeader("MODEL", innerWidth),
+		sidebarSectionHeader("model", innerWidth),
 		sidebarAccentStyle.Render("◆ ") + sidebarValueStyle.Render(m.modelName),
 		sidebarMutedStyle.Render("  via " + m.providerName),
 		sidebarMutedStyle.Render("⌂ " + filepath.Base(m.workspaceRoot)),
 	}
 
+	// telemetry: live ASCII signal waveform, token throughput (tok/s), turn timer, and session uptime.
+	sections = append(sections, "", sidebarSectionHeader("telemetry", innerWidth))
+	sections = append(sections, m.renderSidebarASCIIWave(innerWidth, now))
+	var speedParts []string
+	if tps, ok := m.currentTokPerSec(now); ok {
+		speedParts = append(speedParts, fmt.Sprintf("⚡ %.1f tok/s", tps))
+	}
+	if m.streaming && !m.turnStarted.IsZero() {
+		speedParts = append(speedParts, "⏱ "+formatTurnElapsed(now.Sub(m.turnStarted)))
+	} else if m.lastTurn.Elapsed > 0 {
+		speedParts = append(speedParts, "⏱ "+formatTurnElapsed(m.lastTurn.Elapsed))
+	}
+	if !m.sessionStarted.IsZero() {
+		speedParts = append(speedParts, "up "+formatTurnElapsed(now.Sub(m.sessionStarted)))
+	}
+	if len(speedParts) > 0 {
+		sections = append(sections, sidebarValueStyle.Render(strings.Join(speedParts, " · ")))
+	}
+	if sysRow := m.renderSystemRow(); sysRow != "" {
+		sections = append(sections, sysRow)
+	}
+
+	if m.sysStatus.hasGit {
+		sections = append(sections, "", sidebarSectionHeader("git", innerWidth))
+		sections = append(sections, m.renderGitRow())
+	}
+
+	if m.lastQuota != nil || m.sessionPromptTokens > 0 || m.sessionCompletionTokens > 0 {
+		sections = append(sections, "", sidebarSectionHeader("quota", innerWidth))
+		if q := m.lastQuota; q != nil {
+			if q.LimitTokens > 0 {
+				remPct := float64(q.RemainingTokens) / float64(q.LimitTokens) * 100
+				barColor := activeTheme.Tokens.Success
+				if remPct <= 15 {
+					barColor = activeTheme.Tokens.Destructive
+				} else if remPct <= 35 {
+					barColor = activeTheme.Tokens.Warning
+				}
+				remLabel := sidebarValueStyle.Render(fmt.Sprintf(" %s/%s", formatTokenCount(q.RemainingTokens), formatTokenCount(q.LimitTokens)))
+				barW := max(4, innerWidth-lipgloss.Width(remLabel))
+				sections = append(sections, renderProgressBar(remPct, barW, barColor)+remLabel)
+			} else if q.RemainingTokens > 0 {
+				sections = append(sections, sidebarValueStyle.Render(fmt.Sprintf("%s tok left", formatTokenCount(q.RemainingTokens))))
+			}
+			if q.LimitRequests > 0 {
+				sections = append(sections, sidebarMutedStyle.Render(fmt.Sprintf("%d/%d req left", q.RemainingRequests, q.LimitRequests)))
+			}
+		}
+		if m.sessionPromptTokens > 0 || m.sessionCompletionTokens > 0 {
+			sections = append(sections, sidebarMutedStyle.Render(fmt.Sprintf("used ↑%s ↓%s",
+				formatTokenCount(m.sessionPromptTokens),
+				formatTokenCount(m.sessionCompletionTokens))))
+		}
+	}
+
 	pct, hasPct := m.lastTurn.ContextPercent()
 	if m.lastTurn.PromptTokens > 0 || hasPct {
-		sections = append(sections, "", sidebarSectionHeader("CONTEXT", innerWidth))
+		sections = append(sections, "", sidebarSectionHeader("context", innerWidth))
 		if hasPct {
 			pctLabel := sidebarValueStyle.Render(fmt.Sprintf(" %d%%", int(pct+0.5)))
 			barW := max(6, innerWidth-lipgloss.Width(pctLabel))
@@ -166,7 +293,7 @@ func (m *Model) sidebarLines(innerWidth int) []string {
 	// data wiring: session identity, configured MCP servers and the live
 	// plan summary. Each section is dropped wholesale when its data is absent.
 	if m.sidebar.SessionID != "" {
-		sections = append(sections, "", sidebarSectionHeader("SESSION", innerWidth))
+		sections = append(sections, "", sidebarSectionHeader("session", innerWidth))
 		sections = append(sections, sidebarValueStyle.Render("session "+m.sidebar.SessionID))
 		if m.sidebar.SessionTitle != "" {
 			sections = append(sections, sidebarMutedStyle.Render(m.sidebar.SessionTitle))
@@ -222,6 +349,66 @@ func (m *Model) sidebarLines(innerWidth int) []string {
 	return lines
 }
 
+func (m *Model) renderSystemRow() string {
+	t := activeTheme.Tokens
+	bg := t.BgLeastVisible
+	var parts []string
+	if m.sysStatus.hasRAM {
+		ramColor := t.Success
+		switch {
+		case m.sysStatus.ramPercent >= 90:
+			ramColor = t.Destructive
+		case m.sysStatus.ramPercent >= 75:
+			ramColor = t.Warning
+		}
+		usedGB := float64(m.sysStatus.ramUsedBytes) / (1024 * 1024 * 1024)
+		totalGB := float64(m.sysStatus.ramTotalBytes) / (1024 * 1024 * 1024)
+		label := fmt.Sprintf("ram %d%%", int(m.sysStatus.ramPercent+0.5))
+		if totalGB >= 1 {
+			label = fmt.Sprintf("ram %.1f/%.0fG", usedGB, totalGB)
+		}
+		parts = append(parts, lipgloss.NewStyle().Foreground(ramColor).Background(bg).Render(label))
+	}
+	if m.sysStatus.hasBattery {
+		batColor := t.Success
+		switch {
+		case m.sysStatus.batPercent <= 15:
+			batColor = t.Destructive
+		case m.sysStatus.batPercent <= 30:
+			batColor = t.Warning
+		}
+		bolt := ""
+		if m.sysStatus.batCharging {
+			bolt = "⚡"
+		}
+		parts = append(parts, lipgloss.NewStyle().Foreground(batColor).Background(bg).Render(fmt.Sprintf("bat %d%%%s", m.sysStatus.batPercent, bolt)))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return strings.Join(parts, sidebarMutedStyle.Render(" · "))
+}
+
+func (m *Model) renderGitRow() string {
+	t := activeTheme.Tokens
+	bg := t.BgLeastVisible
+	branch := lipgloss.NewStyle().Foreground(t.Secondary).Background(bg).Bold(true).Render("⎇ " + m.sysStatus.gitBranch)
+	var changes []string
+	if m.sysStatus.gitStaged > 0 {
+		changes = append(changes, lipgloss.NewStyle().Foreground(t.Success).Background(bg).Render(fmt.Sprintf("+%d", m.sysStatus.gitStaged)))
+	}
+	if m.sysStatus.gitModified > 0 {
+		changes = append(changes, lipgloss.NewStyle().Foreground(t.Warning).Background(bg).Render(fmt.Sprintf("~%d", m.sysStatus.gitModified)))
+	}
+	if m.sysStatus.gitUntracked > 0 {
+		changes = append(changes, lipgloss.NewStyle().Foreground(t.FgMoreSubtle).Background(bg).Render(fmt.Sprintf("?%d", m.sysStatus.gitUntracked)))
+	}
+	if len(changes) == 0 {
+		return branch + sidebarMutedStyle.Render(" · ") + lipgloss.NewStyle().Foreground(t.Success).Background(bg).Render("clean")
+	}
+	return branch + sidebarMutedStyle.Render(" ") + strings.Join(changes, sidebarMutedStyle.Render(" "))
+}
+
 func (m *Model) renderSidebar(width, height int) string {
 	if width <= 0 || height <= 0 {
 		return ""
@@ -261,16 +448,26 @@ func (m *Model) scrollSidebar(delta int) {
 
 func (m *Model) renderCompactHeader(width int) string {
 	t := activeTheme.Tokens
+	now := msgNow()
 	path := workspaceShortName(m.workspaceRoot)
-	parts := []string{path}
+	var parts []string
+	if m.modelName != "" && width >= 72 {
+		parts = append(parts, truncateToWidth(m.modelName, 24))
+	}
+	if tps, ok := m.currentTokPerSec(now); ok && width >= 64 {
+		parts = append(parts, fmt.Sprintf("⚡ %.1f tok/s", tps))
+	}
 	if pct, ok := m.lastTurn.ContextPercent(); ok {
 		parts = append(parts, "ctx "+formatTokenCount(int(pct))+"%")
 	}
+	if path != "" {
+		parts = append(parts, path)
+	}
 	parts = append(parts, "ctrl+c quit")
 	barStyle := lipgloss.NewStyle().Background(t.BgLeastVisible).Foreground(t.FgMoreSubtle)
-	sep := lipgloss.NewStyle().Background(t.BgLeastVisible).Foreground(t.Primary).Render(" ╱╱╱ ")
-	left := barStyle.Render(" ") + gradientWordmark(width) + sep
-	body := truncateToWidth(left+barStyle.Render(strings.Join(parts, " • ")), width)
+	sep := lipgloss.NewStyle().Background(t.BgLeastVisible).Foreground(t.Primary).Render(" ▸ ")
+	left := barStyle.Render(" ") + gradientWordmarkOn(width, t.BgLeastVisible) + sep
+	body := truncateToWidth(left+barStyle.Render(strings.Join(parts, " · ")), width)
 	pad := max(0, width-lipgloss.Width(body))
 	return body + barStyle.Render(strings.Repeat(" ", pad))
 }

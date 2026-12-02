@@ -83,7 +83,7 @@ func init() {
 		},
 		{
 			Name:        "/clear",
-			Description: "Clear conversation history and reset context",
+			Description: "Clear screen and session history",
 			Usage:       "/clear",
 			Handle:      handleClear,
 		},
@@ -143,16 +143,9 @@ func init() {
 		},
 		{
 			Name:        "/exit",
-			Aliases:     []string{"exit"},
+			Aliases:     []string{"exit", "/quit", "quit"},
 			Description: "Quit GoCode",
 			Usage:       "/exit",
-			Handle:      handleExit,
-		},
-		{
-			Name:        "/quit",
-			Aliases:     []string{"quit"},
-			Description: "Quit GoCode",
-			Usage:       "/quit",
 			Handle:      handleExit,
 		},
 	}

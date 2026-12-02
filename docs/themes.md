@@ -3,8 +3,8 @@
 GoCode's TUI is painted entirely from semantic colour tokens. A theme is a
 fully resolved palette — no colour is derived at render time — and switching
 themes repaints every style without touching a call site. This page documents
-the six built-in themes, the token model, user themes, and the in-app picker
-and palette editor.
+the nine built-in themes (including three pure-black OLED themes), the token
+model, user themes, and the in-app picker and palette editor.
 
 The implementation lives in `internal/tui/theme.go`, `palette.go`,
 `themes_builtin.go`, `derive.go`, `user_theme.go`, `styles.go` and
@@ -23,7 +23,7 @@ The implementation lives in `internal/tui/theme.go`, `palette.go`,
 
 ## Built-in themes
 
-Six themes ship in `internal/tui/themes_builtin.go`. Names match
+Nine themes ship in `internal/tui/themes_builtin.go`. Names match
 case-insensitively; the deprecated short alias `gocode` resolves to
 `gocode-dark`.
 
@@ -34,6 +34,9 @@ case-insensitively; the deprecated short alias `gocode` resolves to
 | `keanu` | Keanu | dark |
 | `rose-pine` | Rosé Pine | dark |
 | `rose-pine-moon` | Rosé Pine Moon | dark |
+| `oled-gold` | OLED Black & Yellow | dark (`#000000` OLED) |
+| `oled-mono` | OLED Black & White | dark (`#000000` OLED) |
+| `oled-amber` | OLED Phosphor Amber | dark (`#000000` OLED) |
 | `rose-pine-dawn` | Rosé Pine Dawn | light |
 
 Light mode is a theme, not an adaptive colour switch: the UI never asks the
@@ -173,10 +176,12 @@ terminal background alone as well. See
 The theme picker's Enter and the palette editor's save also write
 `active_theme` back to `config.toml`, so an in-app choice survives restarts.
 
-## Theme picker (Ctrl+T)
+## Theme picker (Ctrl+T / `/theme`)
 
-`Ctrl+T` opens the theme picker (`theme_dialog.go`), a modal list of built-ins
-(sorted) followed by user themes, each marked `built-in` or `user`:
+`Ctrl+T` or `/theme` opens the theme picker (`theme_dialog.go`), a modal list
+of built-ins (sorted) followed by user themes, each marked `built-in` or
+`user`. You can also switch and persist directly with `/theme <name>` (for
+example `/theme oled-gold`):
 
 | Key | Action |
 | :-- | :-- |

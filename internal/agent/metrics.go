@@ -27,6 +27,8 @@ type TurnMetrics struct {
 	// compression cannot hide growth. ContextBudget is the resolved budget.
 	ContextTokens int
 	ContextBudget int
+	// Quota carries remaining rate-limit/quota info from provider headers, if any.
+	Quota *provider.Quota
 }
 
 // ContextPercent returns how full the context window is, and false when no
@@ -62,6 +64,7 @@ type turnMetrics struct {
 	providerPromptTokens     int
 	providerCompletionTokens int
 	lastReported             provider.Usage
+	quota                    *provider.Quota
 	requests                 int
 	reportedRounds           int
 
@@ -141,6 +144,14 @@ func (m *turnMetrics) addUsage(u provider.Usage) {
 	if m.cm != nil {
 		m.cm.ObserveProviderUsage(u.PromptTokens, u.CompletionTokens)
 	}
+}
+
+func (m *turnMetrics) addQuota(q *provider.Quota) {
+	if q == nil {
+		return
+	}
+	cp := *q
+	m.quota = &cp
 }
 
 // addCompletion records one streamed response. Reasoning is billed as output
@@ -236,6 +247,7 @@ func (m *turnMetrics) snapshot() *TurnMetrics {
 		Retries:          m.retries,
 		ProviderReported: m.providerReported(),
 		ContextTokens:    m.contextTokens(),
+		Quota:            m.quota,
 	}
 	if m.cm != nil {
 		tm.ContextBudget = m.cm.MaxTokens

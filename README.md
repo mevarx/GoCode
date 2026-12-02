@@ -19,11 +19,9 @@
 
 </div>
 
-<!--
-  TODO: add a real terminal demo here (GIF or video, ~20-30 seconds).
-  Show: ask GoCode to inspect a project -> it proposes a patch -> approval prompt -> task runs.
-  Example: <p align="center"><img src="assets/demo.gif" alt="GoCode demo" width="800"></p>
--->
+<p align="center">
+  <img src="assets/tui-showcase.png" alt="GoCode TUI Showcase — pixel-block mascot, live telemetry sidebar, git status, and framed composer" width="880">
+</p>
 
 ---
 
@@ -32,7 +30,7 @@ GoCode helps you explore, write, refactor, and debug code from your command line
 - **Native Go CLI**: a self-contained executable with no separate Python or Node.js runtime required.
 - **Your choice of models**: 23 built-in provider gateways, any OpenAI-compatible endpoint, or a local backend such as Ollama or llama.cpp.
 - **Controlled execution**: review diffs and approve commands before they run, with `normal` and `yolo` permission modes.
-- **A real terminal UI**: six built-in themes plus your own, sidebar layout, markdown rendering, live tool cards and tinted diffs.
+- **A real terminal UI**: 9 built-in themes (including 3 pure-black OLED themes) plus custom themes, pixel-block mascot & cyber-visor, framed input composer, live telemetry sidebar (ASCII equalizer, `tok/s`, RAM, battery, git changes, provider quota), markdown rendering, live tool cards, and tinted diffs.
 - **Hooks**: run your own scripts at 13 lifecycle events with a Claude Code-compatible contract.
 - **Persistent sessions**: SQLite-backed history that resumes where you left off.
 - **Extensible**: add external tools through the Model Context Protocol (MCP).
@@ -107,11 +105,13 @@ Then ask for something concrete, such as *"Find where config is loaded and expla
 | `gocode logs --follow` | Follow live logs |
 | `gocode session export` | Export a session transcript to Markdown or JSON |
 | `/provider`, `/model` | Switch provider or model in-session |
-| `/sessions`, `/new`, `/clear` | List, start, or reset sessions |
+| `/theme [name]` | Open live theme picker or apply a theme (`oled-gold`, `oled-mono`, `oled-amber`, …) |
+| `/sessions`, `/new` | List/resume saved sessions or start fresh |
+| `/clear`, `/cls`, `/reset` | Clear screen + history (`/clear`), screen only (`/cls`), or history only (`/reset`) |
 | `/compact` | Summarize earlier turns to free context window |
 | `/stats` | Show estimated token usage and message count |
 | `/commit [message]` | Commit modified files with an `Assisted-by:` trailer |
-| `/help` | Show all in-session commands |
+| `/help` | Open scrollable inline command reference above the prompt |
 
 TUI keys: `Ctrl+P` opens the command palette (`Ctrl+K` still works), `Ctrl+L` the model picker, `Ctrl+T` the theme picker, `Tab` completes slash commands, their arguments and `@file` mentions, `Alt+P`/`Alt+N` recall prompt history (saved per workspace), and the mouse wheel or `PgUp`/`PgDn` scrolls the transcript. Tool output does not pull you out of scrollback; `Ctrl+End` jumps back to the latest output. `Tab` moves between the prompt and chat, and `h`/`l` move between chat and the sidebar. In chat, `Shift+↑`/`Shift+↓` select a message, `Space` expands it, and `c`/`y` copy it. `Enter` while the agent is streaming queues a steering message instead of interrupting; `Esc` stops a running turn or clears input, and `Ctrl+C` stops a turn (press again to quit).
 
@@ -144,13 +144,12 @@ Long sessions stay usable without manual housekeeping:
 
 ### A terminal UI that keeps up
 
-- Sidebar layout with a gradient logo and session/model/workspace/MCP sections; below 120×30 it folds into a compact one-row header. Chat uses a clean gutter rhythm instead of card borders.
-- Assistant text renders as markdown with syntax highlighting; tool calls render as live cards (arguments stream in as the model writes them, with spinner, elapsed time and pending/running/done/error states); diffs render as tinted two-band rows.
-- Six built-in themes plus user themes you can edit in-app: `Ctrl+T` previews live and saves, `Ctrl+E` opens the palette editor. See [docs/themes.md](docs/themes.md).
-- Rounded dialogs with badges and toasts; the permission dialog defaults to Deny for dangerous calls and absorbs reflexive keystrokes for a moment so a prompt never eats your typing.
-- One shared 50 ms clock drives every animation, including the scramble spinner; text renders on arrival by default, with opt-in smooth pacing (`smooth_streaming = true`).
-- `Ctrl+P` command palette, `Tab` and `@file` completion, per-workspace prompt history, a session picker (`/sessions`) and a model picker that refreshes when opened.
-- Motion is configurable (`[tui] motion = "auto" | "reduced" | "off"`), and terminal reduced-motion preferences are honored — functional indicators degrade to static glyphs, never disappear.
+- **Framed workspace & responsive sidebar**: centered hero card with a pixel-block mascot and gradient `GOCODE` wordmark, rounded focus-aware input composer, tinted user prompt cards, and a structured right sidebar (folding into a compact HUD header below 120×30) with `model`, `telemetry`, `git`, `context`, `session`, `quota`, `plan`, and `mcp` sections.
+- **Live telemetry & system awareness**: 20fps gradient ASCII equalizer (`▁▂▃▄▅▆▇█`) during streaming, live `tok/s` generation speed, turn timer & session uptime, OS RAM usage & battery remaining (Windows and Linux), git branch & staged/modified/untracked counts, and provider rate-limit quota remaining (`x-ratelimit-*` / `anthropic-ratelimit-*`) plus cumulative session tokens.
+- **Markdown, tool cards & diffs**: assistant text renders as markdown with syntax highlighting; tool calls render as live left-railed cards (arguments stream in as the model writes them, with scramble spinner, elapsed time, and pending/running/done/error states); diffs render as tinted two-band rows.
+- **Nine built-in themes + OLED modes**: includes `gocode-dark`, `gruvbox-dark`, `keanu`, `rose-pine`, `rose-pine-moon`, `rose-pine-dawn`, and three pure-black `#000000` OLED themes (`oled-gold`, `oled-mono`, `oled-amber`), plus user JSON themes. Use `/theme` (`Ctrl+T`) to preview live and save, or `Ctrl+E` to edit any token in-app. See [docs/themes.md](docs/themes.md).
+- **Unified modals & dimmed backdrop**: rounded `dialogFrame` dialogs with dimmed background canvas across Command Palette (`Ctrl+P` / `Ctrl+K`), Model Picker (`Ctrl+L`), Session Picker (`/sessions`), Theme Picker (`/theme`), Approval, and Quit dialogs; the permission modal defaults to Deny for dangerous calls and uses input grace so a prompt never eats your typing.
+- **Inline `/help`, completions & motion control**: submitting `/help` opens a scrollable command dialog directly above the composer (`↑`/`↓`, `PgUp`/`PgDn`, mouse wheel, `Enter` to run/stage); `Tab` and `@file` completion, per-workspace prompt history, and `[tui] motion = "auto" | "reduced" | "off"` honor reduced-motion preferences while keeping functional indicators visible.
 
 ### Permission modes
 

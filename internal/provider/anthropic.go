@@ -262,10 +262,14 @@ func (p *AnthropicProvider) Stream(ctx context.Context, model string, history []
 	}
 
 	ch := make(chan StreamChunk, 64)
+	quota := parseQuotaHeaders(resp.Header)
 
 	go func() {
 		defer resp.Body.Close()
 		defer close(ch)
+		if quota != nil {
+			emitChunk(ctx, ch, StreamChunk{Quota: quota})
+		}
 
 		scanner := bufio.NewScanner(resp.Body)
 		// Match OpenAI path's cap; large tool args otherwise abort with "token too long".

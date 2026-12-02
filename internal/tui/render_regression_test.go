@@ -3,9 +3,11 @@ package tui
 import (
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/mevarx/GoCode/internal/provider"
 	"github.com/mevarx/GoCode/internal/tools"
 )
 
@@ -112,7 +114,7 @@ func TestPromptAndTranscriptRepaintOnThemePreview(t *testing.T) {
 	if !strings.Contains(prompt, sgrFg(activeTheme.Tokens.FgSubtle)) || strings.Contains(prompt, "\x1b[40m") {
 		t.Errorf("prompt still uses the default black textarea colors: %q", prompt)
 	}
-	if !strings.Contains(stripANSI(prompt), "::: Type your message") {
+	if !strings.Contains(stripANSI(prompt), "::: Ask GoCode anything") {
 		t.Error("framed composer missing GoCode prompt")
 	}
 }
@@ -152,7 +154,7 @@ func TestSidebarShowsProgressBarAndPlanChecklist(t *testing.T) {
 		{ID: "3", Text: "Run tests", Status: tools.PlanStatusPending},
 	})
 	out := stripANSI(m.renderSidebar(31, 36))
-	for _, want := range []string{"CONTEXT", "━", "25%", "1/3 done", "✓ Read code", "▸ Edit file", "○ Run tests"} {
+	for _, want := range []string{"context", "━", "25%", "1/3 done", "✓ Read code", "▸ Edit file", "○ Run tests"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("sidebar missing %q:\n%s", want, out)
 		}
@@ -174,6 +176,240 @@ func TestModalOverlaysUseUnifiedDialogFrame(t *testing.T) {
 		out := stripANSI(m.View().Content)
 		if !strings.Contains(out, tc.title) || !strings.Contains(out, "╱") {
 			t.Errorf("overlay %v missing unified dialog frame title/rule %q", tc.kind, tc.title)
+		}
+	}
+}
+
+func TestHelpPopupOpensAboveComposerAndScrollsWithArrows(t *testing.T) {
+	restoreTheme(t)
+	m := drive(newTestModel(nil), tea.WindowSizeMsg{Width: 120, Height: 32})
+	m.textarea.SetValue("/help")
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+
+	if !m.helpPopup.open {
+		t.Fatal("submitting /help did not open inline help popup")
+	}
+	select {
+	case got := <-m.inputCh:
+		t.Fatalf("/help should not have been sent to inputCh, got %q", got)
+	default:
+	}
+
+	view := stripANSI(m.View().Content)
+	if !strings.Contains(view, "Help · Commands") || !strings.Contains(view, "↑/↓ scroll") {
+		t.Fatalf("help popup missing header/footer in View:\n%s", view)
+	}
+
+	vis := m.helpPopupVisibleRows()
+	for i := 0; i < vis+1; i++ {
+		m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyDown})
+	}
+	if m.helpPopup.sel != vis+1 || m.helpPopup.offset == 0 {
+		t.Fatalf("down arrow did not scroll help popup: sel=%d offset=%d", m.helpPopup.sel, m.helpPopup.offset)
+	}
+
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyUp})
+	if m.helpPopup.sel != vis {
+		t.Fatalf("up arrow sel=%d, want %d", m.helpPopup.sel, vis)
+	}
+
+	// Select an argument-taking command (/model) and press Enter to stage it.
+	for i, it := range m.helpPopup.items {
+		if it.Name == "/model" {
+			m.helpPopup.sel = i
+			break
+		}
+	}
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if m.helpPopup.open {
+		t.Fatal("Enter did not close help popup")
+	}
+	if got := m.textarea.Value(); got != "/model " {
+		t.Fatalf("staged command = %q, want %q", got, "/model ")
+	}
+}
+
+func TestOLEDThemesResolveAndApply(t *testing.T) {
+	restoreTheme(t)
+	m := drive(newTestModel(nil), tea.WindowSizeMsg{Width: 100, Height: 30})
+	for _, name := range []string{"oled-gold", "oled-mono", "oled-amber"} {
+		if err := m.ApplyTheme(name); err != nil {
+			t.Fatalf("ApplyTheme(%q) failed: %v", name, err)
+		}
+		if got := activeTheme.Tokens.Hex("bg_base"); got != "#000000" {
+			t.Errorf("theme %q bg_base = %s, want #000000", name, got)
+		}
+	}
+}
+
+func TestMascotHasNoSmilies(t *testing.T) {
+	now := nowForTest()
+	for _, st := range []mascotState{mascotIdle, mascotThinking, mascotWorking, mascotSuccess, mascotError} {
+		m := newMascot()
+		m.setState(st, now)
+		for _, rendered := range []string{stripANSI(m.inline(now, mascotFaceStyles)), stripANSI(m.hero(now, mascotFaceStyles))} {
+			for _, bad := range []string{"︶", "︵", "︷"} {
+				if strings.Contains(rendered, bad) {
+					t.Errorf("mascot state %v contains smiley glyph %q: %q", st, bad, rendered)
+				}
+			}
+		}
+	}
+	bot := stripANSI(renderPixelMascot())
+	if strings.ContainsAny(bot, "︶︵︷") {
+		t.Errorf("pixel mascot contains smiley glyph: %q", bot)
+	}
+	botRows := strings.Split(bot, "\n")
+	wantW := lipgloss.Width(botRows[0])
+	for i, row := range botRows {
+		if w := lipgloss.Width(row); w != wantW {
+			t.Errorf("pixel mascot row %d width = %d, want %d: %q", i, w, wantW, row)
+		}
+	}
+}
+
+func TestSidebarShowsTelemetryAndASCIIWave(t *testing.T) {
+	restoreTheme(t)
+	m := drive(newTestModel(nil), tea.WindowSizeMsg{Width: 140, Height: 40})
+	m.streaming = true
+	m.turnStarted = msgNow().Add(-2 * time.Second)
+	m.streamChars = 400
+	out := stripANSI(m.renderSidebar(31, 36))
+	for _, want := range []string{"telemetry", "tok/s", "2s", "up "} {
+		if !strings.Contains(out, want) {
+			t.Errorf("sidebar missing telemetry %q:\n%s", want, out)
+		}
+	}
+	if !strings.ContainsAny(out, "▁▂▃▄▅▆▇█") {
+		t.Errorf("streaming sidebar missing ASCII equalizer wave:\n%s", out)
+	}
+}
+
+func TestResponsiveViewAtMultipleSizes(t *testing.T) {
+	restoreTheme(t)
+	for _, sz := range []struct{ w, h int }{
+		{40, 14},
+		{80, 24},
+		{100, 28},
+		{120, 30},
+		{160, 44},
+	} {
+		m := drive(newTestModel(nil), tea.WindowSizeMsg{Width: sz.w, Height: sz.h})
+		view := m.View().Content
+		if gotH := lipgloss.Height(view); gotH > sz.h {
+			t.Errorf("%dx%d: rendered height %d exceeds terminal height", sz.w, sz.h, gotH)
+		}
+		for i, line := range strings.Split(view, "\n") {
+			if w := lipgloss.Width(line); w > sz.w {
+				t.Errorf("%dx%d: line %d width %d exceeds terminal width", sz.w, sz.h, i, w)
+			}
+		}
+	}
+}
+
+func TestThemeSlashCommandOpensPickerAndAppliesTheme(t *testing.T) {
+	restoreTheme(t)
+	m := drive(newTestModel(nil), tea.WindowSizeMsg{Width: 100, Height: 30})
+	m.textarea.SetValue("/theme")
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if !m.overlays.has(overlayTheme) {
+		t.Fatal("/theme did not open theme picker overlay")
+	}
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyEsc})
+
+	t.Setenv("APPDATA", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	m.textarea.SetValue("/theme oled-gold")
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if activeTheme.Name != "oled-gold" {
+		t.Fatalf("/theme oled-gold left active theme as %q", activeTheme.Name)
+	}
+}
+
+func TestClearClsAndResetCommands(t *testing.T) {
+	restoreTheme(t)
+	m := drive(newTestModel(nil), tea.WindowSizeMsg{Width: 100, Height: 30})
+	m.addMessage(ChatMessage{Role: RoleUser, Label: "You", Content: "hello"})
+	m.addMessage(ChatMessage{Role: RoleAssistant, Label: "GoCode", Content: "world"})
+
+	// /cls clears the TUI screen only without sending to inputCh.
+	m.textarea.SetValue("/cls")
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if len(m.messages) != 0 {
+		t.Fatalf("/cls left %d messages in transcript", len(m.messages))
+	}
+	select {
+	case got := <-m.inputCh:
+		t.Fatalf("/cls unexpectedly sent %q to inputCh", got)
+	default:
+	}
+
+	// /clear clears the TUI screen, sends /clear to inputCh, and suppresses the follow-up cleared notice.
+	m.addMessage(ChatMessage{Role: RoleUser, Label: "You", Content: "again"})
+	m.textarea.SetValue("/clear")
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if len(m.messages) != 0 {
+		t.Fatalf("/clear left %d messages in transcript", len(m.messages))
+	}
+	select {
+	case got := <-m.inputCh:
+		if got != "/clear" {
+			t.Fatalf("/clear sent %q, want /clear", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("/clear did not send /clear to inputCh")
+	}
+	m = drive(m, agentToolMsg{name: "GoCode", result: "Session history cleared."})
+	if len(m.messages) != 0 {
+		t.Fatalf("/clear appended follow-up notice: %+v", m.messages)
+	}
+
+	// /reset keeps existing TUI messages and sends /clear to reset session history.
+	m.addMessage(ChatMessage{Role: RoleUser, Label: "You", Content: "keep me"})
+	m.textarea.SetValue("/reset")
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if len(m.messages) != 2 {
+		t.Fatalf("/reset messages = %d, want 2 (existing + /reset)", len(m.messages))
+	}
+	select {
+	case got := <-m.inputCh:
+		if got != "/clear" {
+			t.Fatalf("/reset sent %q, want /clear", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("/reset did not send /clear to inputCh")
+	}
+}
+
+func TestSidebarShowsSystemGitAndQuota(t *testing.T) {
+	restoreTheme(t)
+	m := drive(newTestModel(nil), tea.WindowSizeMsg{Width: 140, Height: 40})
+	m.sysStatus = systemStatus{
+		ramUsedBytes:  8 * 1024 * 1024 * 1024,
+		ramTotalBytes: 16 * 1024 * 1024 * 1024,
+		ramPercent:    50,
+		hasRAM:        true,
+		batPercent:    78,
+		batCharging:   true,
+		hasBattery:    true,
+		gitBranch:     "main",
+		gitStaged:     2,
+		gitModified:   3,
+		gitUntracked:  1,
+		hasGit:        true,
+	}
+	m.sessionPromptTokens = 1200
+	m.sessionCompletionTokens = 350
+	m.lastQuota = &provider.Quota{
+		RemainingTokens:   45000,
+		LimitTokens:       60000,
+		RemainingRequests: 18,
+		LimitRequests:     30,
+	}
+	out := stripANSI(m.renderSidebar(31, 44))
+	for _, want := range []string{"ram 8.0/16G", "bat 78%⚡", "git", "⎇ main", "+2 ~3 ?1", "quota", "45.0k/60.0k", "18/30 req left", "used ↑1.2k ↓350"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("sidebar missing %q:\n%s", want, out)
 		}
 	}
 }

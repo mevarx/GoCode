@@ -31,7 +31,7 @@ func TestCommandRegistryShape(t *testing.T) {
 	want := []string{
 		"/help", "/clear", "/compact", "/stats", "/new", "/sessions",
 		"/resume", "/commit", "/providers", "/provider", "/model",
-		"/exit", "/quit",
+		"/exit",
 	}
 	if len(specs) != len(want) {
 		t.Fatalf("registry has %d commands, want %d", len(specs), len(want))

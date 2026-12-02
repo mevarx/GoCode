@@ -180,6 +180,9 @@ func TestBuiltinThemesLoadAndDefineEveryToken(t *testing.T) {
 		{"keanu", "Keanu", false, "#00ff41", "#000000"},
 		{"rose-pine", "Rosé Pine", false, "#c4a7e7", "#191724"},
 		{"rose-pine-moon", "Rosé Pine Moon", false, "#c4a7e7", "#232136"},
+		{"oled-gold", "OLED Black & Yellow", false, "#ffd60a", "#000000"},
+		{"oled-mono", "OLED Black & White", false, "#ffffff", "#000000"},
+		{"oled-amber", "OLED Phosphor Amber", false, "#ffb000", "#000000"},
 		{"rose-pine-dawn", "Rosé Pine Dawn", true, "#907aa9", "#faf4ed"},
 	}
 	if len(builtinThemeDefs) != len(want) {

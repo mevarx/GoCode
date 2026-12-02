@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 
@@ -682,8 +683,10 @@ func writeConfigFile(cfg Config, path string) error {
 	}
 	defer f.Close()
 
-	if err := f.Chmod(0o600); err != nil {
-		return fmt.Errorf("failed to restrict config file permissions: %w", err)
+	if runtime.GOOS != "windows" {
+		if err := f.Chmod(0o600); err != nil {
+			return fmt.Errorf("failed to restrict config file permissions: %w", err)
+		}
 	}
 
 	if err := toml.NewEncoder(f).Encode(cfg); err != nil {

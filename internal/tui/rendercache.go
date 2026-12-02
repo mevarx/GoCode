@@ -88,7 +88,15 @@ func (m *Model) renderMessages() string {
 	if len(m.messages) == 0 {
 		m.cache.trim(0)
 		m.spans = nil
-		return renderBanner(m.providerName, m.modelName, m.version, m.width)
+		chatW := m.chatContentWidth()
+		if chatW <= 0 {
+			chatW = m.width
+		}
+		banner := renderBanner(m.providerName, m.modelName, m.version, chatW)
+		if m.ready && m.viewport.Height() > lipgloss.Height(banner) && chatW > 0 {
+			return lipgloss.Place(chatW, m.viewport.Height(), lipgloss.Center, lipgloss.Center, banner)
+		}
+		return banner
 	}
 	// Width is the cache epoch: a resize invalidates every block at once.
 	if m.cache.width != m.width {

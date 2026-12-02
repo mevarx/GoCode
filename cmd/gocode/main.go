@@ -198,9 +198,12 @@ func setupLogging(verbose bool) (cleanup func(), err error) {
 		return nil, err
 	}
 	// O_CREATE's mode applies only to a new file; tighten a pre-existing log too.
-	if err := logFile.Chmod(0o600); err != nil {
-		logFile.Close()
-		return nil, err
+	// Windows ignores POSIX mode bits and fails File.Chmod with "not supported by windows".
+	if runtime.GOOS != "windows" {
+		if err := logFile.Chmod(0o600); err != nil {
+			logFile.Close()
+			return nil, err
+		}
 	}
 
 	level := slog.LevelInfo
@@ -224,7 +227,12 @@ func runAgent(cmd *cobra.Command, args []string) error {
 
 	logCleanup, err := setupLogging(flagVerbose)
 	if err != nil {
-		slog.Warn("failed to initialize file logging", "error", err)
+		if !flagHeadless && flagTUI && !flagVerbose {
+			// Keep slog off stderr while AltScreen TUI owns the terminal.
+			slog.SetDefault(slog.New(slog.NewTextHandler(io.Discard, nil)))
+		} else {
+			slog.Warn("failed to initialize file logging", "error", err)
+		}
 	} else {
 		defer logCleanup()
 	}

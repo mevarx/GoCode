@@ -1,5 +1,15 @@
 # GoCode Changelog
 
+### v0.8.3 — 2026-12-02
+
+Unique cyber-terminal identity, live system/git/quota telemetry, three true OLED themes, inline scrollable `/help`, separated clear commands, and Windows permission fixes. Full notes: `docs/releases/v0.8.3.md`.
+
+- **Pixel-Block Mascot & Centered Welcome Hero** — removed all smilies (`︶`, `︵`, `︷`); replaced the status-bar face with an animated 7-cell cyber-visor (`[▪ ━ ▪]`) and added a geometric pixel-block GoCode bot + 3-line gradient `GOCODE` block logo vertically centered in the startup viewport.
+- **Live Telemetry, RAM, Battery, Git & Quota Sidebar** — added a `telemetry` section with a 20fps ASCII equalizer (`▁▂▃▄▅▆▇█`), live `tok/s`, turn timer, session uptime, OS RAM usage, and battery remaining (Windows + Linux); added a `git` section showing branch and staged/modified/untracked counts; added provider quota header parsing (`x-ratelimit-*` and `anthropic-ratelimit-*`) and a `quota` section showing remaining token/request limits plus cumulative session token usage.
+- **Three True `#000000` OLED Themes & `/theme` Command** — added `oled-gold` (*OLED Black & Yellow*), `oled-mono` (*OLED Black & White*), and `oled-amber` (*OLED Phosphor Amber*) to the built-in catalog (9 themes total), and wired `/theme` and `/theme <name>` directly into the prompt.
+- **Inline Scrollable `/help`, Separated Clear Commands & Unified `/exit`** — submitting `/help` opens a scrollable command dialog directly above the input box (`↑`/`↓`, `Enter`, `Esc`); separated `/clear` (screen + session history), `/cls` (screen only), and `/reset` (session history only); merged `/quit` into `/exit` as an alias.
+- **Windows `Chmod` & TUI Logging Fixes** — skipped POSIX `os.Chmod`/`File.Chmod` on Windows in `ensurePrivateDir`, `writeConfigFile`, and `setupLogging`, and silenced stderr fallback during AltScreen TUI so logs never bleed across the chatbox.
+
 ### v0.8.2 — 2026-12-01
 
 A major TUI visual overhaul inspired by OpenCode / Crush, plus scrollback and stream-ordering fixes. Full notes: `docs/releases/v0.8.2.md`.

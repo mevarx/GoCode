@@ -28,6 +28,17 @@ type Usage struct {
 	CompletionTokens int
 }
 
+// Quota reports remaining rate-limit/quota budgets from provider HTTP response
+// headers when a provider exposes them (OpenAI-compatible, Groq, Cerebras,
+// OpenRouter, Anthropic). Zero fields mean unreported.
+type Quota struct {
+	RemainingTokens   int
+	LimitTokens       int
+	RemainingRequests int
+	LimitRequests     int
+	Reset             string
+}
+
 // ToolCallDelta is one streamed fragment of a tool call. Index identifies the
 // call inside the assistant message; ID and Name are best-effort, because some
 // dialects deliver them on a later fragment (a consumer must handle empties).
@@ -56,6 +67,9 @@ type StreamChunk struct {
 	// always on; a provider that never reports usage leaves it nil and the
 	// agent loop falls back to its local estimate.
 	Usage *Usage
+	// Quota, when non-nil, carries rate-limit/quota remaining budgets parsed
+	// from the response headers.
+	Quota *Quota
 }
 
 type ToolSpec struct {

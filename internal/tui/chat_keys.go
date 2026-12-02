@@ -285,5 +285,5 @@ func osc52Sequence(content string) string {
 func collapseAffordance(hidden int) string {
 	return lipgloss.NewStyle().
 		Foreground(activeTheme.Tokens.FgMoreSubtle).
-		Render(fmt.Sprintf("─── ▾ +%d lines · space to expand ───", hidden))
+		Render(fmt.Sprintf("─── ▾ +%d lines · Tab then space to expand ───", hidden))
 }

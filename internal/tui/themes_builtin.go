@@ -509,12 +509,219 @@ var rosePineDawnThemeDef = themeDef{
 	},
 }
 
-// builtinThemeDefs is the canonical order: default first, then light order.
+// oledGoldThemeDef is an OLED pure-black, stark-white, and electric-yellow theme.
+var oledGoldThemeDef = themeDef{
+	name:  "oled-gold",
+	label: "OLED Black & Yellow",
+	palette: map[string]string{
+		"primary":   "#ffd60a",
+		"secondary": "#ffe66d",
+		"accent":    "#ffffff",
+		"keyword":   "#ffd60a",
+
+		"fg_base":        "#ffffff",
+		"fg_subtle":      "#d4d4d4",
+		"fg_more_subtle": "#8c8c8c",
+		"fg_most_subtle": "#595959",
+
+		"bg_base":          "#000000",
+		"bg_most_visible":  "#262626",
+		"bg_less_visible":  "#141414",
+		"bg_least_visible": "#0a0a0a",
+
+		"on_primary": "#000000",
+		"separator":  "#262626",
+
+		"destructive":         "#ff4d6d",
+		"destructive_subtle":  "#ff758f",
+		"error":               "#ff3355",
+		"warning":             "#ffd60a",
+		"warning_subtle":      "#ffe66d",
+		"attention":           "#fb923c",
+		"busy":                "#ffd60a",
+		"info":                "#60a5fa",
+		"info_more_subtle":    "#93c5fd",
+		"info_most_subtle":    "#3b82f6",
+		"success":             "#4ade80",
+		"success_more_subtle": "#86efac",
+		"success_most_subtle": "#22c55e",
+
+		"diff_insert_fg": "#4ade80",
+		"diff_delete_fg": "#ff4d6d",
+
+		"yolo":             "#ffd60a",
+		"plan":             "#ffd60a",
+		"plan_more_subtle": "#a38700",
+
+		"button":          "#ffd60a",
+		"button_subtle":   "#1a1a1a",
+		"button_inactive": "#262626",
+		"button_hovered":  "#333333",
+
+		"ansi_black":          "#000000",
+		"ansi_red":            "#ff4d6d",
+		"ansi_green":          "#4ade80",
+		"ansi_yellow":         "#ffd60a",
+		"ansi_blue":           "#60a5fa",
+		"ansi_magenta":        "#e879f9",
+		"ansi_cyan":           "#38bdf8",
+		"ansi_white":          "#d4d4d4",
+		"ansi_bright_black":   "#595959",
+		"ansi_bright_red":     "#ff758f",
+		"ansi_bright_green":   "#86efac",
+		"ansi_bright_yellow":  "#ffe66d",
+		"ansi_bright_blue":    "#93c5fd",
+		"ansi_bright_magenta": "#f0abfc",
+		"ansi_bright_cyan":    "#7dd3fc",
+		"ansi_bright_white":   "#ffffff",
+	},
+}
+
+// oledMonoThemeDef is a crisp monochrome OLED pure-black and pure-white theme.
+var oledMonoThemeDef = themeDef{
+	name:  "oled-mono",
+	label: "OLED Black & White",
+	palette: map[string]string{
+		"primary":   "#ffffff",
+		"secondary": "#d4d4d4",
+		"accent":    "#f5f5f5",
+		"keyword":   "#e5e5e5",
+
+		"fg_base":        "#ffffff",
+		"fg_subtle":      "#d4d4d4",
+		"fg_more_subtle": "#8a8a8a",
+		"fg_most_subtle": "#525252",
+
+		"bg_base":          "#000000",
+		"bg_most_visible":  "#262626",
+		"bg_less_visible":  "#141414",
+		"bg_least_visible": "#0a0a0a",
+
+		"on_primary": "#000000",
+		"separator":  "#262626",
+
+		"destructive":         "#ff5c5c",
+		"destructive_subtle":  "#ff8a8a",
+		"error":               "#ff4747",
+		"warning":             "#ffd60a",
+		"warning_subtle":      "#ffe66d",
+		"attention":           "#fbbf24",
+		"busy":                "#ffffff",
+		"info":                "#e5e5e5",
+		"info_more_subtle":    "#d4d4d4",
+		"info_most_subtle":    "#a3a3a3",
+		"success":             "#ffffff",
+		"success_more_subtle": "#d4d4d4",
+		"success_most_subtle": "#a3a3a3",
+
+		"diff_insert_fg": "#86efac",
+		"diff_delete_fg": "#fca5a5",
+
+		"yolo":             "#ffd60a",
+		"plan":             "#ffffff",
+		"plan_more_subtle": "#8a8a8a",
+
+		"button":          "#ffffff",
+		"button_subtle":   "#1a1a1a",
+		"button_inactive": "#262626",
+		"button_hovered":  "#333333",
+
+		"ansi_black":          "#000000",
+		"ansi_red":            "#ff5c5c",
+		"ansi_green":          "#d4d4d4",
+		"ansi_yellow":         "#e5e5e5",
+		"ansi_blue":           "#a3a3a3",
+		"ansi_magenta":        "#d4d4d4",
+		"ansi_cyan":           "#e5e5e5",
+		"ansi_white":          "#d4d4d4",
+		"ansi_bright_black":   "#525252",
+		"ansi_bright_red":     "#ff8a8a",
+		"ansi_bright_green":   "#ffffff",
+		"ansi_bright_yellow":  "#ffffff",
+		"ansi_bright_blue":    "#d4d4d4",
+		"ansi_bright_magenta": "#f5f5f5",
+		"ansi_bright_cyan":    "#ffffff",
+		"ansi_bright_white":   "#ffffff",
+	},
+}
+
+// oledAmberThemeDef is a retro-futuristic OLED pure-black and warm phosphor-amber theme.
+var oledAmberThemeDef = themeDef{
+	name:  "oled-amber",
+	label: "OLED Phosphor Amber",
+	palette: map[string]string{
+		"primary":   "#ffb000",
+		"secondary": "#ffd447",
+		"accent":    "#fff0c2",
+		"keyword":   "#ffc83d",
+
+		"fg_base":        "#fff7e0",
+		"fg_subtle":      "#e0cca0",
+		"fg_more_subtle": "#9e895c",
+		"fg_most_subtle": "#635435",
+
+		"bg_base":          "#000000",
+		"bg_most_visible":  "#2b210e",
+		"bg_less_visible":  "#171106",
+		"bg_least_visible": "#0c0903",
+
+		"on_primary": "#000000",
+		"separator":  "#2b210e",
+
+		"destructive":         "#ff5e5b",
+		"destructive_subtle":  "#ff8b88",
+		"error":               "#ff4542",
+		"warning":             "#ffd447",
+		"warning_subtle":      "#ffe680",
+		"attention":           "#ff9100",
+		"busy":                "#ffb000",
+		"info":                "#ffd447",
+		"info_more_subtle":    "#ffe680",
+		"info_most_subtle":    "#b88200",
+		"success":             "#a3e635",
+		"success_more_subtle": "#bef264",
+		"success_most_subtle": "#65a30d",
+
+		"diff_insert_fg": "#a3e635",
+		"diff_delete_fg": "#ff5e5b",
+
+		"yolo":             "#ffd447",
+		"plan":             "#ffb000",
+		"plan_more_subtle": "#9e6d00",
+
+		"button":          "#ffb000",
+		"button_subtle":   "#1f1709",
+		"button_inactive": "#2b210e",
+		"button_hovered":  "#3d2f14",
+
+		"ansi_black":          "#000000",
+		"ansi_red":            "#ff5e5b",
+		"ansi_green":          "#a3e635",
+		"ansi_yellow":         "#ffb000",
+		"ansi_blue":           "#ffd447",
+		"ansi_magenta":        "#ff9100",
+		"ansi_cyan":           "#ffe680",
+		"ansi_white":          "#e0cca0",
+		"ansi_bright_black":   "#635435",
+		"ansi_bright_red":     "#ff8b88",
+		"ansi_bright_green":   "#bef264",
+		"ansi_bright_yellow":  "#ffe680",
+		"ansi_bright_blue":    "#fff0c2",
+		"ansi_bright_magenta": "#ffc83d",
+		"ansi_bright_cyan":    "#fff7e0",
+		"ansi_bright_white":   "#ffffff",
+	},
+}
+
+// builtinThemeDefs is the canonical order: default first, then dark/OLED/light variants.
 var builtinThemeDefs = []themeDef{
 	defaultThemeDef,
 	gruvboxThemeDef,
 	keanuThemeDef,
 	rosePineThemeDef,
 	rosePineMoonThemeDef,
+	oledGoldThemeDef,
+	oledMonoThemeDef,
+	oledAmberThemeDef,
 	rosePineDawnThemeDef,
 }

@@ -55,3 +55,13 @@ func TestEnsurePrivateDirCreatesDir(t *testing.T) {
 		t.Errorf("dir mode = %04o, want 0700", perm)
 	}
 }
+
+func TestEnsurePrivateDirSucceedsOnExistingDirAllPlatforms(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "existing")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatalf("failed to create dir: %v", err)
+	}
+	if err := ensurePrivateDir(dir); err != nil {
+		t.Fatalf("ensurePrivateDir failed on existing dir: %v", err)
+	}
+}

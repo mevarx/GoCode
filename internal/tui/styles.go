@@ -402,21 +402,17 @@ func rebuildStyles() {
 	bannerCardStyle = lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
 		BorderForeground(colorBorder).
-		Background(col.surface).
 		Padding(1, 3)
 
 	bannerDividerStyle = lipgloss.NewStyle().
-		Foreground(colorBorder).
-		Background(col.surface)
+		Foreground(colorBorder)
 
 	bannerKeyStyle = lipgloss.NewStyle().
 		Foreground(colorAccent).
-		Background(col.surface).
 		Bold(true)
 
 	bannerDescStyle = lipgloss.NewStyle().
-		Foreground(colorMutedFg).
-		Background(col.surface)
+		Foreground(colorMutedFg)
 
 	// Soft-tinted pills for metadata chips.
 	chipTextStyle = lipgloss.NewStyle().Background(col.userBg).Bold(true).Padding(0, rowPadCompact)

@@ -394,10 +394,14 @@ func (p *CopilotProvider) Stream(ctx context.Context, model string, history []Me
 	}
 
 	ch := make(chan StreamChunk, 64)
+	quota := parseQuotaHeaders(resp.Header)
 
 	go func() {
 		defer resp.Body.Close()
 		defer close(ch)
+		if quota != nil {
+			emitChunk(ctx, ch, StreamChunk{Quota: quota})
+		}
 		streamOpenAISSE(ctx, resp.Body, ch, "copilot")
 	}()
 

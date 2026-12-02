@@ -550,6 +550,9 @@ func (a *AgentLoop) streamResponseGuarded(ctx context.Context, guard *LoopGuard,
 				roundUsage = *chunk.Usage
 				roundHasUsage = true
 			}
+			if chunk.Quota != nil {
+				m.addQuota(chunk.Quota)
+			}
 
 			if chunk.Delta != "" {
 				a.emitDelta(chunk.Delta)

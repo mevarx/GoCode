@@ -40,11 +40,11 @@ type face struct {
 
 // Every glyph is single-cell so the bar never reflows mid-animation.
 var faces = map[mascotState]face{
-	mascotIdle:     {left: "•", right: "•", mouth: "︶"},
-	mascotThinking: {left: "◐", right: "◑", mouth: "︵"},
-	mascotWorking:  {left: "●", right: "●", mouth: "︶"},
-	mascotSuccess:  {left: "^", right: "^", mouth: "︵"},
-	mascotError:    {left: "×", right: "×", mouth: "︷"},
+	mascotIdle:     {left: "▪", right: "▪", mouth: "━"},
+	mascotThinking: {left: "◈", right: "◈", mouth: "┈"},
+	mascotWorking:  {left: "■", right: "■", mouth: "═"},
+	mascotSuccess:  {left: "◆", right: "◆", mouth: "✓"},
+	mascotError:    {left: "▪", right: "▪", mouth: "✕"},
 }
 
 // Spring-driven so it decelerates instead of snapping between poses.
@@ -175,7 +175,7 @@ func (m *mascot) faceFor(now time.Time) face {
 	return f
 }
 
-// 7-cell sprite in an 8-cell field; spare cell is sway travel so the bar never reflows.
+// 7-cell cyber-visor sprite in an 8-cell field; spare cell is sway travel so the bar never reflows.
 func (m mascot) inline(now time.Time, st mascotStyles) string {
 	f := m.faceFor(now)
 
@@ -185,10 +185,13 @@ func (m mascot) inline(now time.Time, st mascotStyles) string {
 
 	var b strings.Builder
 	b.WriteString(st.body.Render(strings.Repeat(" ", shift)))
-	b.WriteString(st.body.Render("("))
-	b.WriteString(st.eye.Render(f.left + " " + f.right))
-	b.WriteString(st.body.Render(")"))
+	b.WriteString(st.body.Render("["))
+	b.WriteString(st.eye.Render(f.left))
+	b.WriteString(st.body.Render(" "))
 	b.WriteString(st.mouth.Render(f.mouth))
+	b.WriteString(st.body.Render(" "))
+	b.WriteString(st.eye.Render(f.right))
+	b.WriteString(st.body.Render("]"))
 	b.WriteString(st.body.Render(strings.Repeat(" ", cellWidth-spriteCells-shift)))
 	return b.String()
 }

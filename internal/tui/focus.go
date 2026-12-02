@@ -87,6 +87,7 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 	}
 
 	if key == "esc" && m.streaming {
+		m.closeHelpPopup()
 		m.closeFileCompletion()
 		return m.cancelOrQuit()
 	}
@@ -116,6 +117,9 @@ func (m *Model) cancelOrQuit() (Model, tea.Cmd) {
 // The @file popup owns keys while open; otherwise the keymap is tried and any
 // unmatched key falls through to the textarea.
 func (m *Model) handleEditorKey(msg tea.KeyPressMsg) (Model, tea.Cmd) {
+	if m.helpPopup.open {
+		return m.updateHelpPopup(msg)
+	}
 	if m.fileComp.open {
 		return *m, m.updateFileCompletion(msg)
 	}
