@@ -71,7 +71,14 @@ try {
     Invoke-WebRequest $url -OutFile $tmp
 
     $expected = $checksums[$asset]
-    $actual = (Get-FileHash -Algorithm SHA256 -Path $tmp).Hash.ToLowerInvariant()
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    $stream = [System.IO.File]::OpenRead($tmp)
+    try {
+      $actual = ([BitConverter]::ToString($sha.ComputeHash($stream)) -replace '-', '').ToLowerInvariant()
+    } finally {
+      $stream.Dispose()
+      $sha.Dispose()
+    }
     if ($actual -ne $expected) {
       throw "checksum mismatch for $asset`: expected $expected, got $actual; refusing to extract"
     }
