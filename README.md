@@ -1,7 +1,5 @@
 <div align="center">
 
-<img src="assets/gocode-banner.png" alt="GoCode: Write, Build, Grow. An open-source AI coding agent for your terminal." width="100%">
-
 # GoCode
 
 **A native Go AI coding agent for your terminal.**
@@ -22,8 +20,6 @@
 <p align="center">
   <img src="assets/tui-showcase.png" alt="GoCode TUI Showcase — pixel-block mascot, live telemetry sidebar, git status, and framed composer" width="880">
 </p>
-
----
 
 GoCode helps you explore, write, refactor, and debug code from your command line. Connect your preferred AI provider, use a local model, and keep control over file changes and shell commands through explicit approval.
 
