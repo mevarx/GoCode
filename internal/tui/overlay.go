@@ -296,14 +296,18 @@ type sessionListMsg struct {
 func sessionItemsFromSummaries(summaries []session.SessionSummary) []list.Item {
 	items := make([]list.Item, 0, len(summaries))
 	for _, sum := range summaries {
-		items = append(items, SessionItem{
+		item := SessionItem{
 			ID:        sum.ID,
 			Excerpt:   sum.Title,
 			Provider:  sum.Provider,
 			Model:     sum.Model,
 			UpdatedAt: sum.UpdatedAt,
 			Messages:  sum.MessageCount,
-		})
+		}
+		if sum.Fork != nil {
+			item.ForkFrom = sum.Fork.ParentSessionID
+		}
+		items = append(items, item)
 	}
 	return items
 }

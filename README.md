@@ -114,6 +114,7 @@ perrin --provider ollama
 | `/recover [retry ID]` | Review interrupted operations and authorize a new attempt |
 | `/theme [name]` | Open live theme picker or apply a theme |
 | `/sessions [id]`, `/new` | Browse/resume saved sessions or start fresh |
+| `/fork [message_id]`, `/fork points` | Create a saved branch at a reply or list available fork points |
 | `/compact`, `/stats` | Summarize earlier turns or inspect token usage |
 | `/clear`, `/cls`, `/reset` | Clear screen + history, screen only, or history only |
 | `/commit [msg]` | Commit modified files with an `Assisted-by:` trailer |

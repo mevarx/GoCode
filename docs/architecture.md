@@ -816,6 +816,19 @@ user turn and the retained tail follows, reproducing the live compacted window.
 A resumed transcript keeps its messages and scratchpad but its system prompt is
 rebuilt: the stored prompt describes the workspace it was recorded in.
 
+**Forking.** `/fork points` lists recent saved assistant replies with stable
+message IDs. Use `/fork points BEFORE_ID` for earlier replies. `/fork MESSAGE_ID`
+creates a separate saved session through that reply, with the replay window
+appropriate to the selected message. `/fork` selects the latest saved reply.
+Perrin reports the new session ID, and `/resume SESSION_ID` opens it.
+
+The child owns its transcript and records its source session and message ID.
+It uses the saved provider, model, and workspace. Both sessions use the same
+working tree. The fork starts with its own approval scope, scratchpad, and
+worker journal. Workspace and headless policy settings still apply. Headless
+clients send the slash commands as `user` records and receive structured
+`tool_result` data under `session_fork_points` and `session_fork`.
+
 **Export.** `perrin session export [id]` renders Markdown or JSON to stdout or a
 file (`--format`, `--output`, `--force`, `--no-tools`). System prompts and
 reasoning are always excluded; destinations are `0600` on POSIX and never
