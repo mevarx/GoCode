@@ -122,8 +122,9 @@ func (a *AgentLoop) applyStatus(id string) (string, error) {
 const workerPatchArgs = `{"type":"object","required":["patch_id"],"properties":{"patch_id":{"type":"string","description":"Patch ID reported by the worker"}}}`
 
 type workerPatchTool struct {
-	loop  *AgentLoop
-	apply bool
+	loop     *AgentLoop
+	apply    bool
+	prepared *workerPatch
 }
 
 func (t *workerPatchTool) Spec() tools.ToolSpec {
@@ -132,6 +133,10 @@ func (t *workerPatchTool) Spec() tools.ToolSpec {
 		name, description = "apply_worker_patch", "Request approval to apply a reviewed worker patch, preserving the parent Git index."
 	}
 	return tools.ToolSpec{Name: name, Description: description, Parameters: json.RawMessage(workerPatchArgs)}
+}
+
+func (t *workerPatchTool) NewApprovalInvocation() tools.Tool {
+	return &workerPatchTool{loop: t.loop, apply: t.apply}
 }
 
 func (t *workerPatchTool) RequiresApproval() bool { return t.apply }
@@ -147,12 +152,37 @@ func (t *workerPatchTool) load(args json.RawMessage) (savedWorker, error) {
 	return t.loop.workerForPatch(input.ID)
 }
 
-func (t *workerPatchTool) Preview(_ context.Context, args json.RawMessage) (tools.Preview, error) {
+func (t *workerPatchTool) Preview(ctx context.Context, args json.RawMessage) (tools.Preview, error) {
+	a := t.loop
+	a.reviewMu.Lock()
+	defer a.reviewMu.Unlock()
 	worker, err := t.load(args)
 	if err != nil {
 		return tools.Preview{}, err
 	}
-	return tools.Preview{Description: compactWorkerSummary([]WorkerResult{worker.Result}), Diff: worker.Patch.Diff}, nil
+	preview := tools.Preview{Description: compactWorkerSummary([]WorkerResult{worker.Result}), Diff: worker.Patch.Diff}
+	status, err := a.applyStatus(worker.Patch.ID)
+	if err != nil {
+		return tools.Preview{}, err
+	}
+	if status == "completed" || status == "recovered applied" {
+		return tools.Preview{Description: "Worker patch " + worker.Patch.ID + " was already applied."}, nil
+	}
+	if !t.apply || !workerPatchCanApply(worker, status) {
+		return preview, nil
+	}
+	effective, err := a.prepareWorkerPatch(ctx, worker.Patch)
+	if err != nil {
+		return tools.Preview{}, err
+	}
+	t.prepared = effective
+	preview.Description += "\nThis approval applies to the displayed patch only."
+	preview.Diff = effective.Diff
+	return preview, nil
+}
+
+func workerPatchCanApply(worker savedWorker, status string) bool {
+	return !worker.Rejected && (status == "" || status == "rolled back" || status == "recovered unchanged" || status == "recovered rolled back")
 }
 
 func (t *workerPatchTool) Execute(ctx context.Context, args json.RawMessage) (tools.Result, error) {
@@ -176,18 +206,41 @@ func (t *workerPatchTool) Execute(ctx context.Context, args json.RawMessage) (to
 		if worker.Rejected {
 			output += "\nRejected by the user."
 		}
-		return tools.Result{Output: output, Diff: patch.Diff}, nil
+		diff := patch.Diff
+		if workerPatchCanApply(worker, status) {
+			effective, err := a.prepareWorkerPatch(ctx, patch)
+			if err != nil {
+				output += "\n" + err.Error()
+			} else {
+				diff = effective.Diff
+			}
+		}
+		return tools.Result{Output: output, Diff: diff}, nil
 	}
 	if status == "completed" || status == "recovered applied" {
 		return tools.Result{Output: "Worker patch " + patch.ID + " was already applied.", SkipVerification: true}, nil
 	}
-	if status != "" || worker.Rejected {
+	if !workerPatchCanApply(worker, status) {
 		return tools.Result{Error: fmt.Sprintf("worker patch %s cannot be applied again (status %q, rejected %t)", patch.ID, status, worker.Rejected)}, nil
 	}
 	if err := ctx.Err(); err != nil {
 		return tools.Result{}, err
 	}
-	return a.applyWorkerPatch(patch), nil
+	if store := a.journalStore(); store != nil {
+		lock, err := store.LockWorkerApply(a.WorkspaceRoot)
+		if err != nil {
+			return tools.Result{Error: err.Error()}, nil
+		}
+		defer lock.Close()
+	}
+	if t.prepared != nil && t.prepared.ID == patch.ID {
+		return a.applyWorkerPatch(t.prepared), nil
+	}
+	effective, err := a.prepareWorkerPatch(ctx, patch)
+	if err != nil {
+		return tools.Result{Error: err.Error()}, nil
+	}
+	return a.applyWorkerPatch(effective), nil
 }
 
 func (a *AgentLoop) registerWorkerPatchTools() {
@@ -266,7 +319,7 @@ func (a *AgentLoop) rejectWorkerPatch(id string) error {
 	}
 	if status, err := a.applyStatus(id); err != nil {
 		return err
-	} else if status != "" {
+	} else if status != "" && !worker.Rejected && !workerPatchCanApply(worker, status) {
 		return fmt.Errorf("worker patch %s has an apply outcome: %s", id, status)
 	}
 	if worker.Rejected {
@@ -291,16 +344,15 @@ func (a *AgentLoop) applyWorkerPatch(patch *workerPatch) tools.Result {
 
 	matcher := ignore.NewSensitiveMatcher(ignore.LoadMatcher(a.WorkspaceRoot), a.WorkerSettings.SensitivePatterns)
 	for _, change := range patch.Files {
-		path := filepath.Join(a.WorkspaceRoot, change.Path)
-		if matcher.IsIgnored(path, false) || matcher.IsSensitive(path) != "" {
-			return tools.Result{Error: fmt.Sprintf("worker patch conflict: %s is excluded", change.Path)}
+		if err := checkWorkerPath(a.WorkspaceRoot, change.Path, matcher); err != nil {
+			return tools.Result{Error: err.Error()}
 		}
 		if err := checkPatchFile(root, change.Path, change.Before); err != nil {
-			return tools.Result{Error: "worker patch conflict: " + err.Error()}
+			return tools.Result{Error: "worker patch needs a fresh approval: " + err.Error()}
 		}
 	}
 
-	finish, err := a.claimMutation(patch.ID, "apply", tools.MutationIntent{Name: "apply_worker_patch", Files: patch.fileChanges()})
+	finish, err := a.claimMutation(patch.ID, "apply", patch.applyIntent())
 	if err != nil {
 		return tools.Result{Error: fmt.Sprintf("cannot record apply intent: %v", err)}
 	}
@@ -328,12 +380,12 @@ func (a *AgentLoop) applyWorkerPatch(patch *workerPatch) tools.Result {
 	return tools.Result{Output: fmt.Sprintf("Applied worker patch %s (%d files).", patch.ID, len(patch.Files)), Diff: patch.Diff}
 }
 
-func applyPatchFiles(root *os.Root, files []workerFileChange, replace func(*os.Root, string, *workspaceFile, *[]string) error) (error, error) {
+func applyPatchFiles(root *os.Root, files []workerFileChange, replace func(*os.Root, workerFileChange, *[]string) error) (error, error) {
 	var created []string
 	for i, change := range files {
 		err := checkPatchFile(root, change.Path, change.Before)
 		if err == nil {
-			err = replace(root, change.Path, change.After, &created)
+			err = replace(root, change, &created)
 		}
 		if err != nil {
 			return err, rollbackPatch(root, files[:i], created)
@@ -353,8 +405,12 @@ func checkPatchFile(root *os.Root, path string, expected *workspaceFile) error {
 	return nil
 }
 
-func replacePatchFile(root *os.Root, path string, file *workspaceFile, created *[]string) error {
+func replacePatchFile(root *os.Root, change workerFileChange, created *[]string) error {
+	path, file := change.Path, change.After
 	if file == nil {
+		if err := checkPatchFile(root, path, change.Before); err != nil {
+			return err
+		}
 		return root.Remove(path)
 	}
 	dir := filepath.Dir(path)
@@ -375,6 +431,9 @@ func replacePatchFile(root *os.Root, path string, file *workspaceFile, created *
 		err = f.Sync()
 	}
 	if err := errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	if err := checkPatchFile(root, path, change.Before); err != nil {
 		return err
 	}
 	return root.Rename(tmp, path)
@@ -413,7 +472,7 @@ func rollbackPatch(root *os.Root, applied []workerFileChange, created []string) 
 			continue
 		}
 		var unused []string
-		rollbackErr = errors.Join(rollbackErr, replacePatchFile(root, change.Path, change.Before, &unused))
+		rollbackErr = errors.Join(rollbackErr, replacePatchFile(root, workerFileChange{Path: change.Path, Before: change.After, After: change.Before}, &unused))
 	}
 	for i := len(created) - 1; i >= 0; i-- {
 		rollbackErr = errors.Join(rollbackErr, root.Remove(created[i]))

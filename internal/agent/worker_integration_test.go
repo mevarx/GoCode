@@ -283,11 +283,11 @@ func TestWorkerPatchRollsBackAfterWriteFailure(t *testing.T) {
 	updated := &workspaceFile{Data: []byte("changed"), Mode: a.Mode}
 	changes := []workerFileChange{{Path: "a", Before: a, After: updated}, {Path: "b", Before: b, After: updated}}
 	fail := errors.New("injected IO error")
-	applyErr, rollbackErr := applyPatchFiles(root, changes, func(root *os.Root, path string, data *workspaceFile, dirs *[]string) error {
-		if path == "b" {
+	applyErr, rollbackErr := applyPatchFiles(root, changes, func(root *os.Root, change workerFileChange, dirs *[]string) error {
+		if change.Path == "b" {
 			return fail
 		}
-		return replacePatchFile(root, path, data, dirs)
+		return replacePatchFile(root, change, dirs)
 	})
 	if !errors.Is(applyErr, fail) || rollbackErr != nil {
 		t.Fatalf("partial apply = %v, rollback = %v", applyErr, rollbackErr)

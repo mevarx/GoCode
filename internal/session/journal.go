@@ -30,12 +30,16 @@ func (s *SessionStore) PutJournalEntry(sessionID, workspace string, entry Journa
 }
 
 // StartJournalEntry claims an operation ID before its side effect. Concurrent
-// clients cannot both win the same claim.
+// clients cannot both win the same claim. A worker apply that left the
+// workspace intact can be claimed again after a fresh approval.
 func (s *SessionStore) StartJournalEntry(sessionID, workspace string, entry JournalEntry) (bool, error) {
 	result, err := s.db.Exec(`
 		INSERT INTO run_journal (session_id, workspace, id, run_id, kind, status, payload)
 		VALUES (?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT DO NOTHING
+		ON CONFLICT (session_id, workspace, id) DO UPDATE SET
+			run_id = excluded.run_id, status = excluded.status, payload = excluded.payload
+		WHERE excluded.kind = 'apply' AND run_journal.kind = 'apply'
+		AND run_journal.status IN ('rolled back', 'recovered unchanged', 'recovered rolled back')
 	`, sessionID, normalizeWorkspace(workspace), entry.ID, entry.RunID, entry.Kind, entry.Status, entry.Payload)
 	if err != nil {
 		return false, err
@@ -87,18 +91,27 @@ func (s *SessionStore) JournalEntries(sessionID, workspace, kind, status string)
 // LockJournalSession holds an OS lock across the turn. A second process can
 // only reconcile an intent after its original owner has exited or released it.
 func (s *SessionStore) LockJournalSession(sessionID, workspace string) (*os.File, error) {
+	return s.lockJournal("", normalizeWorkspace(workspace)+"\x00"+sessionID, "another Perrin turn may be active")
+}
+
+// LockWorkerApply serializes patch writes and recovery across sessions.
+func (s *SessionStore) LockWorkerApply(workspace string) (*os.File, error) {
+	return s.lockJournal("worker-apply-", normalizeWorkspace(workspace), "another worker patch may be applying")
+}
+
+func (s *SessionStore) lockJournal(scope, key, busy string) (*os.File, error) {
 	if err := os.MkdirAll(s.lockDir, 0o700); err != nil {
 		return nil, err
 	}
-	key := sha256.Sum256([]byte(normalizeWorkspace(workspace) + "\x00" + sessionID))
-	path := filepath.Join(s.lockDir, fmt.Sprintf("%x.lock", key))
+	digest := sha256.Sum256([]byte(key))
+	path := filepath.Join(s.lockDir, fmt.Sprintf("%s%x.lock", scope, digest))
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, err
 	}
 	if err := lockJournalFile(file); err != nil {
 		_ = file.Close()
-		return nil, fmt.Errorf("could not lock the session journal (another Perrin turn may be active): %w", err)
+		return nil, fmt.Errorf("could not lock the journal (%s): %w", busy, err)
 	}
 	return file, nil
 }

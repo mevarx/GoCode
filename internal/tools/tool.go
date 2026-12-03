@@ -24,6 +24,13 @@ type Previewer interface {
 	Preview(ctx context.Context, args json.RawMessage) (Preview, error)
 }
 
+// ApprovalScopedTool can carry a preview snapshot for a single invocation.
+// Prepare creates a fresh tool for each call and keeps it through execution.
+// A prompt approval for such a tool is valid only for that invocation.
+type ApprovalScopedTool interface {
+	NewApprovalInvocation() Tool
+}
+
 // Preview contains the information shown to the user before approval.
 type Preview struct {
 	Description string `json:"description,omitempty"`

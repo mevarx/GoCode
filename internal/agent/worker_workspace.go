@@ -83,11 +83,12 @@ func runWorkspaceGit(ctx context.Context, root string, input []byte, userConfig 
 	var out, stderr cappedBuffer
 	out.limit, stderr.limit = maxWorkerPatchBytes, 2048
 	cmd.Stdout, cmd.Stderr = &out, &stderr
-	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
-	}
+	err := cmd.Run()
 	if out.truncated {
 		return nil, fmt.Errorf("git %s exceeded the output limit", args[0])
+	}
+	if err != nil {
+		return []byte(out.String()), fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
 	}
 	return []byte(out.String()), nil
 }
@@ -334,18 +335,22 @@ func (b *workerBaseline) collect(ctx context.Context, root, tree string) (*worke
 	if len(patch.Files) == 0 {
 		return nil, nil
 	}
-	// Start the index over from the full eligible result. A worker's own
-	// staging decisions have no effect on the patch or the parent index.
-	if _, err := workspaceGit(ctx, root, nil, "read-tree", "--empty"); err != nil {
-		return nil, err
-	}
-	if err := stageWorkerFiles(ctx, root, after); err != nil {
-		return nil, err
-	}
-	diff, err := workspaceGit(ctx, root, nil, "diff", "--cached", "--binary", "--no-ext-diff", "--no-textconv", "--find-renames", tree, "--")
+	diff, err := workerTreeDiff(ctx, root, tree, after)
 	if err != nil {
 		return nil, err
 	}
-	patch.Diff = string(diff)
+	patch.Diff = diff
 	return patch, nil
+}
+
+func workerTreeDiff(ctx context.Context, root, tree string, after map[string]*workspaceFile) (string, error) {
+	// Start the scratch index over from the full eligible result.
+	if _, err := workspaceGit(ctx, root, nil, "read-tree", "--empty"); err != nil {
+		return "", err
+	}
+	if err := stageWorkerFiles(ctx, root, after); err != nil {
+		return "", err
+	}
+	diff, err := workspaceGit(ctx, root, nil, "diff", "--cached", "--binary", "--no-ext-diff", "--no-textconv", "--find-renames", tree, "--")
+	return string(diff), err
 }
