@@ -29,7 +29,7 @@ type filePatchArgs struct {
 func (f *FilePatchTool) Spec() ToolSpec {
 	return ToolSpec{
 		Name:        "file_patch",
-		Description: "Apply a find-and-replace edit to a file. Finds the exact 'find' string in the file and replaces it with 'replace'. Use this for targeted edits instead of rewriting the entire file. The user will see a diff of the changes before approving.",
+		Description: "Apply a find-and-replace edit to a file. Replaces exactly one match of 'find' with 'replace'. Use this for targeted edits instead of rewriting the entire file. The user will see a diff of the changes before approving.",
 		Parameters: json.RawMessage(`{
 			"type": "object",
 			"required": ["path", "find", "replace"],
@@ -40,7 +40,7 @@ func (f *FilePatchTool) Spec() ToolSpec {
 				},
 				"find": {
 					"type": "string",
-					"description": "The exact string to find in the file (must be an exact match)"
+					"description": "The exact string to find in the file (must match exactly once)"
 				},
 				"replace": {
 					"type": "string",
@@ -57,13 +57,16 @@ func (f *FilePatchTool) RequiresApproval() bool {
 
 // Preview shows a diff preview without modifying files.
 func (f *FilePatchTool) Preview(ctx context.Context, args json.RawMessage) (Preview, error) {
-	a, path, oldContent, newContent, count, err := f.computePatch(args)
+	a, path, oldContent, err := f.readTarget(args)
 	if err != nil {
 		return Preview{}, err
 	}
 
+	newContent, err := uniqueReplacement(path, oldContent, a)
+	if err != nil {
+		return Preview{}, err
+	}
 	diff := generateUnifiedDiff(path, oldContent, newContent)
-	desc := fmt.Sprintf("Patch %s (%d occurrence(s) of find string, replacing first)", path, count)
 
 	// SECURITY: remember the file the diff was computed from so Execute can
 	// refuse to apply a patch the user did not approve.
@@ -74,14 +77,14 @@ func (f *FilePatchTool) Preview(ctx context.Context, args json.RawMessage) (Prev
 	f.snapshots.put(filePatchSnapshotKey(path, a.Find, a.Replace), snap)
 
 	return Preview{
-		Description: desc,
+		Description: fmt.Sprintf("Patch %s", path),
 		Diff:        diff,
 	}, nil
 }
 
 // Execute applies the patch. Called only after approval.
 func (f *FilePatchTool) Execute(ctx context.Context, args json.RawMessage) (Result, error) {
-	a, path, oldContent, newContent, count, err := f.computePatch(args)
+	a, path, oldContent, err := f.readTarget(args)
 	if err != nil {
 		return Result{Error: err.Error()}, nil
 	}
@@ -98,10 +101,21 @@ func (f *FilePatchTool) Execute(ctx context.Context, args json.RawMessage) (Resu
 		}
 	}
 
+	newContent, err := uniqueReplacement(path, oldContent, a)
+	if err != nil {
+		return Result{Error: err.Error()}, nil
+	}
 	diff := generateUnifiedDiff(path, oldContent, newContent)
 
+	finish, err := beginFileMutation(ctx, "file_patch", path, []byte(oldContent), []byte(newContent), f.WorkspaceRoot)
+	if err != nil {
+		return Result{Error: fmt.Sprintf("cannot record file mutation: %v", err)}, nil
+	}
 	if err := os.WriteFile(path, []byte(newContent), 0o644); err != nil {
-		return Result{Error: fmt.Sprintf("cannot write file: %v", err)}, nil
+		return Result{Error: fmt.Sprintf("cannot write file: %v", err), OutcomeUnknown: hasMutationRecorder(ctx)}, nil
+	}
+	if err := finish("completed"); err != nil {
+		return Result{Error: fmt.Sprintf("outcome unknown: cannot persist the file result: %v", err), OutcomeUnknown: true}, nil
 	}
 	f.snapshots.remove(snapKey)
 
@@ -112,16 +126,7 @@ func (f *FilePatchTool) Execute(ctx context.Context, args json.RawMessage) (Resu
 		f.OnModified(path)
 	}
 
-	result := Result{
-		Output: fmt.Sprintf("Successfully patched %s (%d occurrence(s) of find string, replaced first)", path, count),
-		Diff:   diff,
-	}
-
-	if count > 1 {
-		result.Output += fmt.Sprintf("\nNote: %d additional occurrence(s) were NOT replaced. Use file_patch again to replace them.", count-1)
-	}
-
-	return result, nil
+	return Result{Output: fmt.Sprintf("Successfully patched %s", path), Diff: diff}, nil
 }
 
 // filePatchSnapshotKey identifies a preview by target path and patch operation.
@@ -129,24 +134,24 @@ func filePatchSnapshotKey(path, find, replace string) string {
 	return path + "\x00" + find + "\x00" + replace
 }
 
-func (f *FilePatchTool) computePatch(args json.RawMessage) (filePatchArgs, string, string, string, int, error) {
+func (f *FilePatchTool) readTarget(args json.RawMessage) (filePatchArgs, string, string, error) {
 	var a filePatchArgs
 	if err := json.Unmarshal(args, &a); err != nil {
-		return a, "", "", "", 0, fmt.Errorf("invalid arguments: %v", err)
+		return a, "", "", fmt.Errorf("invalid arguments: %v", err)
 	}
 
 	if a.Path == "" {
-		return a, "", "", "", 0, fmt.Errorf("path cannot be empty")
+		return a, "", "", fmt.Errorf("path cannot be empty")
 	}
 	if a.Find == "" {
-		return a, "", "", "", 0, fmt.Errorf("find string cannot be empty")
+		return a, "", "", fmt.Errorf("find string cannot be empty")
 	}
 
 	var path string
 	if f.WorkspaceRoot != "" {
 		validatedPath, err := ValidatePath(f.WorkspaceRoot, a.Path)
 		if err != nil {
-			return a, "", "", "", 0, err
+			return a, "", "", err
 		}
 		path = validatedPath
 	} else {
@@ -156,39 +161,64 @@ func (f *FilePatchTool) computePatch(args json.RawMessage) (filePatchArgs, strin
 	if f.SensitiveMatcher != nil {
 		blocked, reason, err := CheckSensitiveFile(f.SensitiveMatcher, path, false)
 		if err != nil {
-			return a, "", "", "", 0, err
+			return a, "", "", err
 		}
 		if blocked {
-			return a, "", "", "", 0, fmt.Errorf("%s: %s", path, reason)
+			return a, "", "", fmt.Errorf("%s: %s", path, reason)
 		}
 		// SECURITY: hardlink aliases share inodes with sensitive files.
 		if f.WorkspaceRoot != "" {
 			if info, statErr := os.Stat(path); statErr == nil && !info.IsDir() {
 				if IsBlockedByIdentity(SensitiveIdentitySet(f.WorkspaceRoot, f.SensitiveMatcher), info) {
-					return a, "", "", "", 0, fmt.Errorf("%s: access denied: matches a sensitive file (hardlink alias)", path)
+					return a, "", "", fmt.Errorf("%s: access denied: matches a sensitive file (hardlink alias)", path)
 				}
 			}
 		}
 	} else if f.IgnoreMatcher != nil && f.IgnoreMatcher.IsIgnored(path, false) {
-		return a, "", "", "", 0, fmt.Errorf("file %s is ignored by ignore rules (.perrinignore/.gitignore)", path)
+		return a, "", "", fmt.Errorf("file %s is ignored by ignore rules (.perrinignore/.gitignore)", path)
 	}
 
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return a, "", "", "", 0, fmt.Errorf("file not found: %s", path)
+			return a, "", "", fmt.Errorf("file not found: %s", path)
 		}
-		return a, "", "", "", 0, fmt.Errorf("cannot read file: %v", err)
+		return a, "", "", fmt.Errorf("cannot read file: %v", err)
 	}
 
-	oldContent := string(data)
+	return a, path, string(data), nil
+}
 
-	count := strings.Count(oldContent, a.Find)
-	if count == 0 {
-		return a, "", "", "", 0, fmt.Errorf("find string not found in %s", path)
+func uniqueReplacement(path, content string, args filePatchArgs) (string, error) {
+	first := strings.Index(content, args.Find)
+	if first < 0 {
+		return "", fmt.Errorf("find string not found in %s", path)
+	}
+	// Advance by one byte so overlapping candidates are also ambiguous.
+	second := strings.Index(content[first+1:], args.Find)
+	if second < 0 {
+		return content[:first] + args.Replace + content[first+len(args.Find):], nil
 	}
 
-	newContent := strings.Replace(oldContent, a.Find, a.Replace, 1)
-
-	return a, path, oldContent, newContent, count, nil
+	const maxCandidates = 5
+	var detail strings.Builder
+	lastOffset, line := 0, 1
+	matchLines := strings.Count(args.Find[:len(args.Find)-1], "\n")
+	offset := first
+	for i := 0; i < maxCandidates; i++ {
+		line += strings.Count(content[lastOffset:offset], "\n")
+		start := max(0, offset-48)
+		end := min(len(content), offset+min(len(args.Find), 96)+48)
+		fmt.Fprintf(&detail, "\n  lines %d–%d, byte %d: %q", line, line+matchLines, offset+1, content[start:end])
+		lastOffset = offset
+		next := strings.Index(content[offset+1:], args.Find)
+		if next < 0 {
+			break
+		}
+		offset += next + 1
+		if i == maxCandidates-1 {
+			detail.WriteString("\n  … additional candidates omitted")
+		}
+	}
+	return "", fmt.Errorf("find string matches multiple locations in %s. Use a longer find string with unique surrounding context.%s", path, detail.String())
 }

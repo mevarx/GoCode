@@ -194,6 +194,13 @@ process and never widen to different arguments or commands.
 | `max_context_tokens` | int | `0` | v0.7.5 | Overrides the per-model token budget. Zero or negative derives it as 80% of the active model's window. (This key lives under `[tools]`, not `[context]`.) |
 | `verify_command` | string | `""` | v0.7.5 | Command run once after any provider round that executed a tool able to modify the workspace. Empty disables auto-verify. Runs in the workspace **without** an approval prompt. |
 | `verify_timeout_seconds` | int | `120` | v0.7.5 | Bound on one auto-verify run. Zero or negative uses 120. Only consulted when `verify_command` is set. |
+| `isolated_workers` | bool | `false` | Unreleased | Permit full-mode delegation into disposable Git worktrees. Review the resulting patch before applying it. |
+
+Enable orchestration with `/orchestrate` in the TUI or `--orchestrate` at startup, including in headless mode. With `isolated_workers = true`, every full-mode task in one delegation starts from the same working-tree snapshot. The snapshot includes the current bytes of staged and unstaged files, deletions, and eligible untracked files. Git worktree isolation requires a Git root and supported regular files. Shell commands and configured verification retain the invoking user's OS permissions.
+
+Use `/worker` to list patches, `/worker show ID` to review the diff and checks, and `/worker accept ID` or `/worker reject ID` to decide. Acceptance uses the existing approval flow. A headless policy can allow `apply_worker_patch` and the specific worker editing tools. Perrin checks affected files against the original snapshot and runs `verify_command` again after applying a patch to the parent worktree.
+
+Persistent sessions keep worker results and interrupted-operation records in SQLite. Use `/recover` to review outcomes. After inspecting an uncertain tool operation, `/recover retry ID` authorizes a new attempt. It takes a separate request to run the operation.
 
 ## `[tools.shell]`
 

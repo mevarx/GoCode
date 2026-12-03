@@ -47,6 +47,10 @@ func (p Preview) String() string {
 }
 
 type Result struct {
+	// Executed distinguishes an invoked tool from an approval-gate result.
+	Executed         bool            `json:"-"`
+	SkipVerification bool            `json:"-"`
+	Data             json.RawMessage `json:"data,omitempty"`
 	// OutcomeUnknown stops the turn when a dispatched mutation lost its reply.
 	OutcomeUnknown bool   `json:"-"`
 	Output         string `json:"output,omitempty"`

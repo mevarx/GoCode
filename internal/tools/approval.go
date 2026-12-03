@@ -846,10 +846,34 @@ func markSessionGrant(r Result) Result {
 
 // executeToolRecovered converts a tool panic into an error so one tool cannot kill the process.
 func executeToolRecovered(ctx context.Context, tool Tool, args json.RawMessage) (result Result, err error) {
+	name := tool.Spec().Name
+	var settle func(string) error
+	switch name {
+	case "file_write", "file_patch", "apply_worker_patch", "delegate_subagent", "delegate_parallel":
+		// These tools journal individual mutations at their commit boundary.
+	default:
+		settle, err = BeginMutation(ctx, toolMutationIntent(name, args))
+		if err != nil {
+			return Result{Error: fmt.Sprintf("cannot persist tool intent: %v", err)}, nil
+		}
+	}
 	defer func() {
 		if r := recover(); r != nil {
-			result = Result{Error: fmt.Sprintf("panic while executing %s: %v", tool.Spec().Name, r)}
+			result = Result{Error: fmt.Sprintf("panic while executing %s: %v", name, r), OutcomeUnknown: settle != nil}
 			err = nil
+		}
+		result.Executed = true
+		if settle != nil {
+			status := "completed"
+			if result.OutcomeUnknown || ctx.Err() != nil {
+				status = "outcome unknown"
+			} else if result.Error != "" || err != nil {
+				status = "failed"
+			}
+			if persistErr := settle(status); persistErr != nil {
+				result = Result{Error: fmt.Sprintf("outcome unknown: cannot persist tool result: %v", persistErr), OutcomeUnknown: true, Executed: true}
+				err = nil
+			}
 		}
 	}()
 	return tool.Execute(ctx, args)

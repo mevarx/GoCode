@@ -3,13 +3,15 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/mevarx/Perrin/internal/provider"
+	"github.com/mevarx/Perrin/internal/session"
 	"github.com/mevarx/Perrin/internal/tools"
 )
 
@@ -26,29 +28,54 @@ type OrchestrationConfig struct {
 	MaxConcurrent        int
 }
 
-var subagentIDCounter atomic.Int64
+// WorkerResult is the terminal handoff. Live text and tool events continue
+// to be delivered independently to the inspectors.
+type WorkerResult struct {
+	ID           string                 `json:"id"`
+	RunID        string                 `json:"run_id"`
+	Role         string                 `json:"role"`
+	Task         string                 `json:"task"`
+	Provider     string                 `json:"provider"`
+	Model        string                 `json:"model"`
+	Status       SubagentStatus         `json:"status"`
+	Final        string                 `json:"final,omitempty"`
+	Failure      string                 `json:"failure,omitempty"`
+	PatchID      string                 `json:"patch_id,omitempty"`
+	ChangedPaths []string               `json:"changed_paths,omitempty"`
+	Verification []VerificationEvidence `json:"verification,omitempty"`
+}
 
-func nextSubagentID(role string) string {
-	n := subagentIDCounter.Add(1)
-	slug := strings.Map(func(r rune) rune {
-		switch {
-		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
-			return r
-		case r >= 'A' && r <= 'Z':
-			return r + ('a' - 'A')
-		case r == '-' || r == '_':
-			return '-'
-		default:
-			return -1
+func compactWorkerSummary(results []WorkerResult) string {
+	var summary strings.Builder
+	for _, result := range results {
+		fmt.Fprintf(&summary, "[%s %s %s/%s] %s", result.Role, result.ID, result.Provider, result.Model, result.Status)
+		if result.Final != "" {
+			fmt.Fprintf(&summary, "\n%s", boundedWorkerText(result.Final, 3000))
 		}
-	}, strings.TrimSpace(role))
-	if slug == "" {
-		slug = "worker"
+		if result.Failure != "" {
+			fmt.Fprintf(&summary, "\n%s", boundedWorkerText(result.Failure, 1000))
+		}
+		if result.PatchID != "" {
+			fmt.Fprintf(&summary, "\nPatch %s (%d files): %s", result.PatchID, len(result.ChangedPaths), boundedWorkerText(strings.Join(result.ChangedPaths, ", "), 1200))
+		}
+		if len(result.Verification) > 0 {
+			last := result.Verification[len(result.Verification)-1]
+			fmt.Fprintf(&summary, "\nVerification %s (%d runs)", last.Status, len(result.Verification))
+			if last.Status == VerifyFailed || last.Status == VerifyTimedOut {
+				fmt.Fprintf(&summary, "\n%s", boundedWorkerText(last.Output, 1300))
+			}
+		}
+		summary.WriteString("\n\n")
 	}
-	if len(slug) > 16 {
-		slug = slug[:16]
+	return strings.TrimSpace(summary.String())
+}
+
+func boundedWorkerText(text string, limit int) string {
+	text, _ = tools.RedactToolOutput(text)
+	if len(text) > limit {
+		return strings.ToValidUTF8(text[:limit], "") + "…"
 	}
-	return fmt.Sprintf("sub_%d_%s", n, slug)
+	return text
 }
 
 func orchestrationSystemAddendum(cfg OrchestrationConfig) string {
@@ -66,9 +93,9 @@ func orchestrationSystemAddendum(cfg OrchestrationConfig) string {
 	return fmt.Sprintf(
 		"## Multi-Agent Orchestration Mode\n"+
 			"You are the **Orchestrator** coordinating specialized worker subagents running on %s.\n"+
-			"- Use `delegate_subagent` to assign a focused task (read-only research or full edit/verify work) to a worker subagent.\n"+
+			"- Use `delegate_subagent` to assign a focused task (read-only research or isolated edit/verify work when enabled) to a worker subagent.\n"+
 			"- Use `delegate_parallel` to fan out independent sub-tasks across multiple worker subagents concurrently (up to %d workers at once).\n"+
-			"- Break complex goals into crisp, self-contained sub-tasks with clear acceptance criteria, then synthesize and verify their outputs.",
+			"- Break complex goals into crisp, self-contained sub-tasks with clear acceptance criteria, then synthesize and verify their outputs. Inspect worker patches with `inspect_worker_patch` and request approval with `apply_worker_patch`.",
 		subTarget, max(1, cfg.MaxConcurrent),
 	)
 }
@@ -88,6 +115,7 @@ func (a *AgentLoop) SetOrchestration(cfg OrchestrationConfig) {
 		if cfg.Enabled {
 			_ = a.ToolRegistry.Register(&DelegateSubagentTool{Parent: a})
 			_ = a.ToolRegistry.Register(&DelegateParallelTool{Parent: a})
+			a.registerWorkerPatchTools()
 		}
 	}
 	if a.Session != nil {
@@ -136,11 +164,8 @@ func (t *DelegateSubagentTool) Execute(ctx context.Context, args json.RawMessage
 	if err := json.Unmarshal(args, &req); err != nil {
 		return tools.Result{Error: fmt.Sprintf("invalid arguments: %v", err)}, nil
 	}
-	out, err := t.Parent.runSubagent(ctx, req)
-	if err != nil {
-		return tools.Result{Error: err.Error()}, nil
-	}
-	return tools.Result{Output: out}, nil
+	results := t.Parent.runWorkers(ctx, []subagentRequest{req})
+	return workerToolResult(results), nil
 }
 
 // DelegateParallelTool fans out multiple independent subagent tasks concurrently.
@@ -191,33 +216,63 @@ func (t *DelegateParallelTool) Execute(ctx context.Context, args json.RawMessage
 		return tools.Result{Error: "tasks array must not be empty"}, nil
 	}
 
-	limit := max(1, t.Parent.Orchestration.MaxConcurrent)
-	sem := make(chan struct{}, limit)
-	results := make([]string, len(payload.Tasks))
-	var wg sync.WaitGroup
+	return workerToolResult(t.Parent.runWorkers(ctx, payload.Tasks)), nil
+}
 
-	for i, req := range payload.Tasks {
-		wg.Add(1)
-		go func(idx int, r subagentRequest) {
-			defer wg.Done()
+func workerToolResult(results []WorkerResult) tools.Result {
+	data, err := json.Marshal(results)
+	if err != nil {
+		return tools.Result{Error: err.Error()}
+	}
+	return tools.Result{Output: compactWorkerSummary(results), Data: data, SkipVerification: true}
+}
+
+func (a *AgentLoop) runWorkers(ctx context.Context, tasks []subagentRequest) []WorkerResult {
+	runID := a.runID
+	if runID == "" {
+		runID = session.GenerateID()
+	}
+	var baseline *workerBaseline
+	var baselineErr error
+	for _, req := range tasks {
+		if strings.EqualFold(strings.TrimSpace(req.Mode), "full") {
+			if !a.WorkerSettings.Isolated {
+				baselineErr = errors.New("isolated writing is disabled; use read_only or enable tools.isolated_workers")
+			} else {
+				baseline, baselineErr = captureWorkerBaseline(ctx, a.WorkspaceRoot, a.WorkerSettings.SensitivePatterns)
+			}
+			break
+		}
+	}
+
+	limit := max(1, a.Orchestration.MaxConcurrent)
+	sem := make(chan struct{}, limit)
+	results := make([]WorkerResult, len(tasks))
+	var wg sync.WaitGroup
+	for i, req := range tasks {
+		role := strings.TrimSpace(req.Role)
+		if role == "" {
+			role = "worker"
+		}
+		result := WorkerResult{
+			ID: session.GenerateID(), RunID: runID, Role: role,
+			Task: strings.TrimSpace(req.Task),
+		}
+		p, providerName, model, targetErr := a.resolveSubagentTarget(req)
+		result.Provider, result.Model = providerName, model
+		wg.Go(func() {
 			select {
 			case sem <- struct{}{}:
 				defer func() { <-sem }()
+				results[i] = a.runSubagent(ctx, req, result, baseline, baselineErr, p, targetErr)
 			case <-ctx.Done():
-				results[idx] = fmt.Sprintf("[%s] cancelled: %v", r.Role, ctx.Err())
-				return
+				result.Status, result.Failure = SubagentCanceled, ctx.Err().Error()
+				results[i] = a.finishWorker(result, nil, 0, 0)
 			}
-			out, err := t.Parent.runSubagent(ctx, r)
-			if err != nil {
-				results[idx] = fmt.Sprintf("[%s] error: %v", r.Role, err)
-				return
-			}
-			results[idx] = fmt.Sprintf("[%s]\n%s", r.Role, out)
-		}(i, req)
+		})
 	}
 	wg.Wait()
-
-	return tools.Result{Output: strings.Join(results, "\n\n---\n\n")}, nil
+	return results
 }
 
 func (a *AgentLoop) resolveSubagentTarget(req subagentRequest) (provider.Provider, string, string, error) {
@@ -233,7 +288,7 @@ func (a *AgentLoop) resolveSubagentTarget(req subagentRequest) (provider.Provide
 	}
 	p := a.Registry.Get(provName)
 	if p == nil {
-		return nil, "", "", fmt.Errorf("unknown subagent provider %q", provName)
+		return nil, provName, strings.TrimSpace(req.Model), fmt.Errorf("unknown subagent provider %q", provName)
 	}
 
 	model := strings.TrimSpace(req.Model)
@@ -249,187 +304,191 @@ func (a *AgentLoop) resolveSubagentTarget(req subagentRequest) (provider.Provide
 	return p, provName, model, nil
 }
 
-func (a *AgentLoop) buildSubagentToolRegistry(mode string) *tools.Registry {
+func (a *AgentLoop) buildReadOnlyWorkerRegistry() *tools.Registry {
 	child := tools.NewRegistry()
 	if a.ToolRegistry == nil {
 		return child
 	}
-	readOnlyOnly := !strings.EqualFold(strings.TrimSpace(mode), "full")
 	for _, name := range a.ToolRegistry.List() {
-		// Prevent recursive delegation loops.
-		if name == "delegate_subagent" || name == "delegate_parallel" {
+		tool := a.ToolRegistry.Get(name)
+		if tool == nil || name == "plan" || name == "scratchpad" || name == "inspect_worker_patch" {
 			continue
 		}
-		if readOnlyOnly && !readOnlyToolNames[name] {
-			tl := a.ToolRegistry.Get(name)
-			if ro, ok := tl.(interface{ ReadOnly() bool }); !ok || !ro.ReadOnly() {
-				continue
-			}
-		}
-		if tl := a.ToolRegistry.Get(name); tl != nil {
-			_ = child.Register(tl)
+		if a.toolIsReadOnly(tool, name) {
+			_ = child.Register(tool)
 		}
 	}
 	return child
 }
 
-func (a *AgentLoop) runSubagent(ctx context.Context, req subagentRequest) (string, error) {
-	role := strings.TrimSpace(req.Role)
-	if role == "" {
-		role = "subagent"
-	}
-	task := strings.TrimSpace(req.Task)
-	if task == "" {
-		return "", fmt.Errorf("subagent task cannot be empty")
-	}
+func (a *AgentLoop) emitWorker(result WorkerResult, event SubagentEvent) {
+	event.ID, event.Role, event.Task = result.ID, result.Role, result.Task
+	event.Provider, event.Model = result.Provider, result.Model
+	a.emit(LoopEvent{Kind: EventSubagentUpdate, Subagent: &event})
+}
 
-	subProv, provName, model, err := a.resolveSubagentTarget(req)
-	if err != nil {
-		return "", err
+func (a *AgentLoop) finishWorker(result WorkerResult, patch *workerPatch, elapsed time.Duration, tokens int) WorkerResult {
+	result.Final = boundedWorkerText(result.Final, 96<<10)
+	result.Failure = boundedWorkerText(result.Failure, 2000)
+	if patch != nil {
+		result.PatchID = patch.ID
+		for _, file := range patch.Files {
+			result.ChangedPaths = append(result.ChangedPaths, file.Path)
+		}
 	}
-
-	subID := nextSubagentID(role)
-	started := time.Now()
-
-	a.emit(LoopEvent{
-		Kind: EventSubagentUpdate,
-		Subagent: &SubagentEvent{
-			ID:       subID,
-			Role:     role,
-			Provider: provName,
-			Model:    model,
-			Task:     task,
-			Status:   SubagentThinking,
-		},
+	if err := a.saveWorker(result, patch); err != nil {
+		result.Status = SubagentError
+		result.Failure = fmt.Sprintf("could not persist worker result: %v", err)
+		result.PatchID, result.ChangedPaths = "", nil
+	}
+	summary := result.Final
+	if result.Failure != "" {
+		summary = result.Failure
+	}
+	a.emitWorker(result, SubagentEvent{
+		Status: result.Status, Summary: summary, Elapsed: elapsed, Tokens: tokens, Result: &result,
 	})
+	return result
+}
+
+func (a *AgentLoop) runSubagent(ctx context.Context, req subagentRequest, result WorkerResult, baseline *workerBaseline, baselineErr error, p provider.Provider, targetErr error) (ret WorkerResult) {
+	started := time.Now()
+	var patch *workerPatch
+	var totalTokens int
+	root := a.WorkspaceRoot
+	var disposable string
+	result.Status = SubagentError
+	defer func() {
+		ret = a.finishWorker(ret, patch, time.Since(started), totalTokens)
+		if disposable != "" {
+			_ = os.RemoveAll(disposable)
+		}
+	}()
+
+	if ctx.Err() != nil {
+		result.Status, result.Failure = SubagentCanceled, ctx.Err().Error()
+		return result
+	}
+	if result.Task == "" {
+		result.Failure = "subagent task cannot be empty"
+		return result
+	}
+	if targetErr != nil {
+		result.Failure = targetErr.Error()
+		return result
+	}
+	providerName, model := result.Provider, result.Model
+
+	isolated := strings.EqualFold(strings.TrimSpace(req.Mode), "full")
+	var tree string
+	if isolated {
+		if baselineErr == nil {
+			disposable, tree, baselineErr = baseline.checkout(ctx)
+		}
+		if baselineErr != nil {
+			result.Status, result.Failure = SubagentUnavailable, baselineErr.Error()
+			if ctx.Err() != nil {
+				result.Status = SubagentCanceled
+			}
+			return result
+		}
+		root = disposable
+	}
+	if err := a.saveWorkerStatus(result, "running"); err != nil {
+		result.Failure = err.Error()
+		return result
+	}
+	a.emitWorker(result, SubagentEvent{Status: SubagentThinking})
 
 	childSession := NewSession(model)
-	childSession.SetProvider(provName)
-	opts := DefaultPromptOptions(a.WorkspaceRoot, provName, model)
+	childSession.SetProvider(providerName)
+	opts := DefaultPromptOptions(root, providerName, model)
 	sys := BuildSystemPromptWithOptions(opts) + fmt.Sprintf(
 		"\n\nYou are operating as subagent **%s** under an orchestrator.\n"+
 			"Complete only the delegated task concisely and return verified facts, file paths, and findings.",
-		role,
+		result.Role,
 	)
 	childSession.AddMessage(provider.Message{Role: "system", Content: sys})
-
-	childTools := a.buildSubagentToolRegistry(req.Mode)
-
-	var mu sync.Mutex
-	var outBuf strings.Builder
-	var totalTokens int
-
-	childLoop := &AgentLoop{
-		Registry:         a.Registry,
-		Session:          childSession,
-		ToolRegistry:     childTools,
-		Approval:         a.Approval, // shared gate checks safety without mutating Approval.Bus
-		ContextManager:   NewContextManager(0),
-		WorkspaceRoot:    a.WorkspaceRoot,
-		GuardConfig:      a.GuardConfig,
-		ProviderOverride: subProv,
-		ModelOverride:    model,
-		NonInteractive:   true,
-		isChildAgent:     true,
-		Observe: func(ev LoopEvent) {
-			switch ev.Kind {
-			case EventDelta:
-				mu.Lock()
-				outBuf.WriteString(ev.Text)
-				mu.Unlock()
-				a.emit(LoopEvent{
-					Kind: EventSubagentUpdate,
-					Subagent: &SubagentEvent{
-						ID:       subID,
-						Role:     role,
-						Provider: provName,
-						Model:    model,
-						Task:     task,
-						Status:   SubagentWorking,
-						Delta:    ev.Text,
-					},
-				})
-			case EventToolStart:
-				a.emit(LoopEvent{
-					Kind: EventSubagentUpdate,
-					Subagent: &SubagentEvent{
-						ID:       subID,
-						Role:     role,
-						Provider: provName,
-						Model:    model,
-						Task:     task,
-						Status:   SubagentTool,
-						ToolName: ev.Tool,
-						ToolArgs: ev.Args,
-					},
-				})
-			case EventToolResult:
-				a.emit(LoopEvent{
-					Kind: EventSubagentUpdate,
-					Subagent: &SubagentEvent{
-						ID:         subID,
-						Role:       role,
-						Provider:   provName,
-						Model:      model,
-						Task:       task,
-						Status:     SubagentWorking,
-						ToolName:   ev.Tool,
-						ToolResult: ev.Text,
-						ToolIsErr:  ev.IsError,
-					},
-				})
-			case EventTurnEnd:
-				if ev.Metrics != nil {
-					mu.Lock()
-					totalTokens = ev.Metrics.PromptTokens + ev.Metrics.CompletionTokens
-					mu.Unlock()
-				}
+	childTools := a.buildReadOnlyWorkerRegistry()
+	approval := a.Approval
+	if approval == nil {
+		approval = tools.NewApprovalGate()
+	}
+	if isolated {
+		childTools = a.ToolRegistry.ForWorkspace(root, a.WorkerSettings.SensitivePatterns, childSession.TrackModifiedFile)
+	}
+	worker := &AgentLoop{
+		Registry: a.Registry, Session: childSession, ToolRegistry: childTools,
+		Approval: approval, ContextManager: NewContextManager(0), WorkspaceRoot: root,
+		GuardConfig: a.GuardConfig, ProviderOverride: p, ModelOverride: model,
+		NonInteractive: true, isChildAgent: true,
+	}
+	if isolated {
+		worker.VerifyCommand, worker.VerifyTimeout = a.VerifyCommand, a.VerifyTimeout
+		if a.journalStore() != nil {
+			worker.workerMutationRecorder = func(intent tools.MutationIntent) (func(string) error, error) {
+				intent.Name = "worker " + result.ID + " " + intent.Name
+				intent.Files = nil
+				return a.recordToolMutation(intent)
 			}
-		},
+		}
+	}
+	var eventError string
+	worker.Observe = func(ev LoopEvent) {
+		switch ev.Kind {
+		case EventDelta:
+			a.emitWorker(result, SubagentEvent{Status: SubagentWorking, Delta: ev.Text})
+		case EventToolStart, EventToolResult:
+			update := SubagentEvent{
+				Status: SubagentTool, ToolName: ev.Tool, ToolArgs: ev.Args,
+				ToolCallID: ev.ToolCallID, ToolFinished: ev.Kind == EventToolResult,
+				ToolResult: ev.Text, ToolIsErr: ev.IsError,
+			}
+			if update.ToolFinished {
+				update.Status = SubagentWorking
+			}
+			a.emitWorker(result, update)
+		case EventError:
+			eventError = ev.Text
+		case EventTurnEnd:
+			if ev.Metrics != nil {
+				totalTokens = ev.Metrics.PromptTokens + ev.Metrics.CompletionTokens
+			}
+		}
+	}
+	turnErr := worker.RunTurn(ctx, result.Task)
+	result.Status = SubagentDone
+	switch {
+	case errors.Is(turnErr, context.Canceled), errors.Is(turnErr, context.DeadlineExceeded):
+		result.Status, result.Failure = SubagentCanceled, turnErr.Error()
+	case turnErr != nil:
+		result.Status, result.Failure = SubagentError, turnErr.Error()
+	case !worker.terminalResponseSet:
+		result.Status, result.Failure = SubagentError, eventError
+		if result.Failure == "" {
+			result.Failure = "worker stopped before reporting a final response"
+		}
+	default:
+		result.Final = strings.TrimSpace(worker.terminalResponse)
 	}
 
-	turnErr := childLoop.RunTurn(ctx, task)
-	elapsed := time.Since(started)
-
-	mu.Lock()
-	finalText := strings.TrimSpace(outBuf.String())
-	tokens := totalTokens
-	mu.Unlock()
-
-	if turnErr != nil {
-		a.emit(LoopEvent{
-			Kind: EventSubagentUpdate,
-			Subagent: &SubagentEvent{
-				ID:       subID,
-				Role:     role,
-				Provider: provName,
-				Model:    model,
-				Task:     task,
-				Status:   SubagentError,
-				Summary:  turnErr.Error(),
-				Elapsed:  elapsed,
-				Tokens:   tokens,
-			},
-		})
-		return "", turnErr
+	if isolated {
+		result.Verification = worker.verification
+		if len(result.Verification) == 0 {
+			result.Verification = []VerificationEvidence{worker.skippedVerification()}
+		}
+		// Cancellation must still leave a reviewable result. Collection has
+		// its own bound and completes before removing the checkout.
+		collectCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+		var err error
+		patch, err = baseline.collect(collectCtx, root, tree)
+		cancel()
+		if err != nil {
+			result.Failure = strings.TrimSpace(result.Failure + " Could not collect worker changes: " + err.Error())
+			if result.Status == SubagentDone {
+				result.Status = SubagentError
+			}
+		}
 	}
-
-	if finalText == "" {
-		finalText = "(completed with no text output)"
-	}
-	a.emit(LoopEvent{
-		Kind: EventSubagentUpdate,
-		Subagent: &SubagentEvent{
-			ID:       subID,
-			Role:     role,
-			Provider: provName,
-			Model:    model,
-			Task:     task,
-			Status:   SubagentDone,
-			Summary:  finalText,
-			Elapsed:  elapsed,
-			Tokens:   tokens,
-		},
-	})
-	return finalText, nil
+	return result
 }

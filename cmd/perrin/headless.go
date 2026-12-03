@@ -74,11 +74,12 @@ func newHeadlessApprovalGate(policy headlessPolicy) *tools.ApprovalGate {
 // driver can inspect exactly what the model asked for. Metrics is additive on
 // turn_done: older drivers that ignore it keep working.
 type headlessRecord struct {
-	Type    string               `json:"type"`
-	Text    string               `json:"text,omitempty"`
-	Tool    string               `json:"tool,omitempty"`
-	Args    json.RawMessage      `json:"args,omitempty"`
-	Metrics *headlessTurnMetrics `json:"metrics,omitempty"`
+	Type         string                      `json:"type"`
+	Text         string                      `json:"text,omitempty"`
+	Tool         string                      `json:"tool,omitempty"`
+	Args         json.RawMessage             `json:"args,omitempty"`
+	Metrics      *headlessTurnMetrics        `json:"metrics,omitempty"`
+	Verification *agent.VerificationEvidence `json:"verification,omitempty"`
 }
 
 // headlessTurnMetrics is the stable metrics schema on turn_done. Token counts
@@ -115,10 +116,12 @@ func headlessMetrics(m *agent.TurnMetrics) *headlessTurnMetrics {
 // headlessToolResult keeps text and is_error unconditional, so a driver never
 // has to distinguish "empty output" from "field missing".
 type headlessToolResult struct {
-	Type    string `json:"type"`
-	Tool    string `json:"tool"`
-	IsError bool   `json:"is_error"`
-	Text    string `json:"text"`
+	Type    string          `json:"type"`
+	Tool    string          `json:"tool"`
+	IsError bool            `json:"is_error"`
+	Text    string          `json:"text"`
+	Diff    string          `json:"diff,omitempty"`
+	Data    json.RawMessage `json:"data,omitempty"`
 }
 
 type headlessWriter struct {
@@ -157,8 +160,8 @@ func (w *headlessWriter) write(rec headlessRecord) error {
 
 // protocolToolResult records whether the tool failed, so a driver never has to
 // parse the result text.
-func (w *headlessWriter) toolResult(tool, text string, isError bool) error {
-	return w.encode(headlessToolResult{Type: "tool_result", Tool: tool, Text: text, IsError: isError})
+func (w *headlessWriter) toolResult(event agent.LoopEvent) error {
+	return w.encode(headlessToolResult{Type: "tool_result", Tool: event.Tool, Text: event.Text, IsError: event.IsError, Diff: event.Diff, Data: event.Data})
 }
 
 // failed reports the first write error, if any.
@@ -245,7 +248,7 @@ func runHeadless(ctx context.Context, in io.Reader, out io.Writer, loop *agent.A
 			case agent.EventDelta:
 				_ = w.write(headlessRecord{Type: "delta", Text: ev.Payload.Text})
 			case agent.EventNotice:
-				_ = w.write(headlessRecord{Type: "notice", Text: ev.Payload.Text})
+				_ = w.write(headlessRecord{Type: "notice", Text: ev.Payload.Text, Verification: ev.Payload.Verification})
 			case agent.EventToolStart:
 				var args json.RawMessage
 				if len(ev.Payload.Args) > 0 && json.Valid([]byte(ev.Payload.Args)) {
@@ -260,7 +263,14 @@ func runHeadless(ctx context.Context, in io.Reader, out io.Writer, loop *agent.A
 					ArgsSoFar:  ev.Payload.Args,
 				})
 			case agent.EventToolResult:
-				_ = w.toolResult(ev.Payload.Tool, ev.Payload.Text, ev.Payload.IsError)
+				_ = w.toolResult(ev.Payload)
+			case agent.EventSubagentUpdate:
+				if ev.Payload.Subagent != nil {
+					_ = w.encode(struct {
+						Type   string               `json:"type"`
+						Worker *agent.SubagentEvent `json:"worker"`
+					}{Type: "subagent_update", Worker: ev.Payload.Subagent})
+				}
 			case agent.EventError:
 				_ = w.write(headlessRecord{Type: "error", Text: ev.Payload.Text})
 			case agent.EventTurnEnd:

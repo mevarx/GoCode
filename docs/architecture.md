@@ -247,12 +247,11 @@ Tool calls then run in three passes:
  2000 bytes; the model and transcript receive the full result. A post-hook halt
  ends the turn once every result is in the transcript.
 
-**Auto-verify.** When `[tools] verify_command` is set and any approved call in the
-round can mutate the workspace, the command runs once after the batch, in the
-workspace, under `verify_timeout_seconds` (default 120). It deliberately skips the
-approval gate — configuring it is the opt-in. Output is capped at 8 KiB and
-redacted. Success emits a notice; failure emits a notice and appends a user
-message so the next provider round can react to it.
+**Auto-verify.** Configuring `[tools] verify_command` runs it once after each round that executes a workspace mutation. Perrin runs the command in that loop's workspace under `verify_timeout_seconds` (default 120). Verification evidence carries the command, workspace, exit status, duration, up to 8 KiB of redacted output, and Go compiler/test locations when the output includes them. A failure reaches the UI and the next provider round.
+
+**Worker handoff and review.** Each delegation returns one structured result per task in submission order. The inspector streams intermediate activity and shows the terminal response and patch reference when the worker exits. Full-mode workers start from one captured snapshot and use disposable Git worktrees with their own tool roots. Reviewable changes include binary diffs and exact before/after file states. Patch application checks those states, serializes writes, restores earlier writes if an application fails, and leaves the parent Git index intact.
+
+**Recovery.** The session journal records mutation intent before the effect and the outcome before it is published. Ordinary transcript writes stay on the existing debounced path. At resume, Perrin checks expected and observed file states in the same workspace. An interrupted command with an uncertain outcome requires a user decision before the same request can execute again.
 
 **Abort paths.** Cancellation returns the context error; the front-end renders a
 "stopped" line. A provider error is returned as `stream error: …` and ends the

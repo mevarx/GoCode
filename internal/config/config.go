@@ -179,6 +179,8 @@ type SessionConfig struct {
 
 type ToolsConfig struct {
 	Shell ShellConfig `toml:"shell"`
+	// IsolatedWorkers permits write-capable delegation in disposable Git worktrees.
+	IsolatedWorkers bool `toml:"isolated_workers,omitempty"`
 	// MaxToolIterations caps provider round-trips per user turn. Zero or
 	// negative uses the built-in default.
 	MaxToolIterations int `toml:"max_tool_iterations"`
