@@ -28,6 +28,10 @@ func (a *AgentLoop) resumeWorker(ctx context.Context, id string) tools.Result {
 	if !r.hasResumeInput() {
 		return tools.Result{Error: fmt.Sprintf("worker %s is missing recorded task, mode, or model details. Delegate the task again.", r.ID)}
 	}
+	contract, schemaErr := compileWorkerResultSchema(prior.ResultSchema)
+	if schemaErr != nil {
+		return tools.Result{Error: schemaErr.Message}
+	}
 	p, _, _, err := a.resolveSubagentTarget(subagentRequest{Provider: r.Provider, Model: r.Model})
 	if err != nil {
 		return tools.Result{Error: err.Error()}
@@ -47,7 +51,7 @@ func (a *AgentLoop) resumeWorker(ctx context.Context, id string) tools.Result {
 	}
 	attempt := WorkerResult{
 		ID: r.ID, AttemptID: session.GenerateID(), RunID: a.runID, SessionID: a.Session.ID(),
-		Role: r.Role, Task: r.Task, Mode: r.Mode, Provider: r.Provider, Model: r.Model,
+		Role: r.Role, Task: r.Task, Mode: r.Mode, Provider: r.Provider, Model: r.Model, resultContract: contract,
 	}
 	if baseline != nil {
 		attempt.InputRevision = baseline.revision()
