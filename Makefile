@@ -20,6 +20,9 @@ lint:
 
 eval:
 	go test ./internal/eval -count=1
+	go test ./internal/tools -run '^(TestUniquePatchTargets|TestUniquePatchRetryAndFreshPreview)$$' -count=1
+	go test ./internal/agent -run '^(TestWorkerPatchesDisjointEditsInSameFile|TestRunJournalReopensAfterProcessExit|TestIsolatedWorkersUseDirtyBaselineAndCombinedVerification|TestWorkerPatchRollsBackAfterWriteFailure)$$' -count=1
+	go test ./cmd/perrin -run '^TestHeadlessWorkerPatchReviewAndApply$$' -count=1
 
 install:
 	go install $(PKG)

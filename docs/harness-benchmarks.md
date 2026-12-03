@@ -1,8 +1,33 @@
 # Harness correctness benchmarks
 
-The CI workflow runs the scripted `internal/eval` suite through `go test ./...`. The worker integration tests exercise dirty-worktree isolation, conflicting patches, combined verification, and interrupted mutations. The duplicate-handler benchmark checks the bytes on disk independently of the tool's success report.
+Run the deterministic suite from the repository root with Go and Git installed.
 
-Run the same fixture against the baseline and the candidate with Go 1.26.11:
+```sh
+make eval
+```
+
+The equivalent Go commands are in the Makefile. No model credentials are needed. The fixtures use temporary workspaces and scripted providers or direct tool inputs. CI also runs the fixtures through `go test ./...`.
+
+## Deterministic fixture manifest
+
+Pin the checkout containing the fixtures to reproduce their inputs. Each fixture defines its initial repository state, requests, and independent checks alongside the test.
+
+| Scenario | Fixture | Independent check |
+| --- | --- | --- |
+| Ambiguous edit and stale approval | `internal/tools:TestUniquePatchTargets`, `TestUniquePatchRetryAndFreshPreview` | Ambiguous inputs and stale previews preserve the file. A precise retry changes only the second handler. |
+| Disjoint workers editing a dirty file | `internal/agent:TestWorkerPatchesDisjointEditsInSameFile` | Check both acceptance orders, exact file contents after each decision, unrelated dirty files, and Git index entries. |
+| Interrupted mutation | `internal/agent:TestRunJournalReopensAfterProcessExit` | Reopen the journal after process exit and check disk contents and retry eligibility. |
+| Partial multi-file write | `internal/agent:TestWorkerPatchRollsBackAfterWriteFailure` | Inject a failure on the second file and check that both files have their original bytes. |
+| Individually passing changes that fail together | `internal/agent:TestIsolatedWorkersUseDirtyBaselineAndCombinedVerification` | Each worker verifies in isolation. The combined result fails compilation and reports the source location. The parent index is preserved. |
+| Review and approval from a client | `cmd/perrin:TestHeadlessWorkerPatchReviewAndApply` | The client receives a diff, a denied approval preserves the file, and an allowed approval writes the expected bytes. |
+
+The same-file fixture is a characterization of Perrin main at `01b9c2dcd4e4477a451b49d44d5f8eef85045d81`. In both orders, the first edit lands and the second is rejected as a whole-file conflict. That is **0 of 2 verified completions** for the intended task of landing both edits, with **0 of 2 integrity failures**. A green test here means the baseline behavior was reproduced. When merge support lands, require both edits to land in either order with the same integrity checks.
+
+Cross-file semantic rename and flaky-verification recovery are planned scenarios. Add them when they have independently verifiable fixtures.
+
+## Duplicate-handler benchmark
+
+Run the same fixture against the baseline and the candidate with Go 1.26.11.
 
 ```sh
 go test ./internal/tools -run '^$' -bench '^BenchmarkDuplicateHandlerTarget$' -benchtime=10x -count=5
@@ -15,4 +40,18 @@ go test ./internal/tools -run '^$' -bench '^BenchmarkDuplicateHandlerTarget$' -b
 
 These runs used Linux amd64 on an AMD EPYC 9V74. Each attempt asks for the ambiguous edit first and offers the precise retry if the tool rejects it. The check requires the first handler to stay unchanged and the second handler to match the expected result.
 
-For a separate live-model run, pin Perrin, Pi, and OMP revisions, then record the fixture revision, model, prompt, budget, timeout, settings, and extensions. Record verified successes out of attempts, median wall time, human interventions, and total spend divided by verified successes. Track unsupported scenarios and single-model versus mixed-model runs in separate rows. Use the scripted fixture outcomes for CI. Live comparison results require provider access and installed releases of the three harnesses.
+## Live comparison report
+
+A live Perrin, Pi, and OMP baseline is pending. Use the same fixture commit, starting state, prompt, model version, reasoning settings, and budgets for all three wherever supported. Pin both the installed version and Git revision of each harness. Run stock settings first, then record any configured run separately with its tools, permissions, and extensions. Randomize run order, start from a fresh workspace each time, and fix the provider-outage retry rule before running.
+
+Record one row per attempt. Keep the fixture manifest and exact prompts with the report.
+
+| Field | Record |
+| --- | --- |
+| Identity | Harness version and commit, fixture ID and commit, track, attempt number, and execution order |
+| Inputs | Provider and model, configuration, workspace state, tool permissions, timeout, and token budget |
+| Result | `verified`, `incorrect`, `integrity_failure`, `approval_blocked`, `tool_error`, `timeout`, `unsupported`, or `provider_error` |
+| Evidence | Independent file, index, build, test, or session checks, plus the reason for failure when applicable |
+| Resources | Wall time, human interventions, provider-reported token counts, cost, and pricing date |
+
+Summarize verified completions out of planned attempts per harness, track, and workload. Keep unsupported tasks in the denominator and disclose provider outages and retries separately. Report median wall time, integrity failures, human interventions, and total spend divided by verified completions. Include spend on failed attempts. Mark cost per verified completion as unavailable when there are zero verified completions or pricing data is missing. Keep single-model and mixed-model results separate.
