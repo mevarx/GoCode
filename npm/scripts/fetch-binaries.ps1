@@ -84,7 +84,7 @@ try {
     } else {
         # bsdtar on Windows treats the "C:" of an absolute path as a remote
         # host ("Cannot connect to C:"); extract from a relative copy instead.
-        $rel = ".\\" + $asset
+        $rel = Join-Path '.' $asset
         Copy-Item -LiteralPath $tmp -Destination $rel -Force
         try {
             & $tarPath -xzf $rel -C $dest $binName 2>$null

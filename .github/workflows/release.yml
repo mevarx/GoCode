@@ -42,4 +42,4 @@ jobs:
         run: |
           npm install -g npm@latest
           pwsh -NoProfile -File scripts/fetch-binaries.ps1 -Version ${GITHUB_REF_NAME#v}
-          npm publish --provenance --access public
+          npm publish --provenance --access public --ignore-scripts

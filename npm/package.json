@@ -25,7 +25,7 @@
                   "vendor/"
               ],
     "scripts":  {
-                    "fetch-binaries":  "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/fetch-binaries.ps1",
+                    "fetch-binaries":  "pwsh -NoProfile -File scripts/fetch-binaries.ps1",
                     "prepack":  "npm run fetch-binaries"
                 }
 }
