@@ -214,8 +214,13 @@ func (a *AgentLoop) workerCommand(ctx context.Context, args []string) {
 		a.emit(LoopEvent{Kind: EventNotice, Text: strings.Join(lines, "\n")})
 		return
 	}
+	if req, ok := ParseWorkerControl("/worker " + strings.Join(args, " ")); ok {
+		result := a.ControlWorker(req)
+		a.emit(LoopEvent{Kind: EventToolResult, Tool: "worker_control", Text: result.Text, IsError: !result.Accepted})
+		return
+	}
 	if len(args) != 2 || (action != "show" && action != "history" && action != "resume" && action != "accept" && action != "reject") {
-		a.emit(LoopEvent{Kind: EventError, Text: "Usage: /worker [list|show ID|history ID|resume ID|accept ID|reject ID]"})
+		a.emit(LoopEvent{Kind: EventError, Text: "Usage: /worker [list|show ID|history ID|steer ID GUIDANCE|cancel ID|resume ID|accept ID|reject ID]"})
 		return
 	}
 	if action == "resume" {
@@ -295,9 +300,19 @@ func (a *AgentLoop) showWorkerHistory(worker savedWorker) {
 		ApplyStatus string             `json:"apply_status,omitempty"`
 	}{WorkerID: worker.Result.ID, Transitions: events}
 	for _, event := range events {
-		line := fmt.Sprintf("%s  %s", event.At.Format(time.RFC3339), event.Phase)
+		phase := string(event.Phase)
+		switch event.Control {
+		case "steer":
+			phase = "guidance queued"
+		case "cancel":
+			phase = "cancellation requested"
+		}
+		line := fmt.Sprintf("%s  %s", event.At.Format(time.RFC3339), phase)
 		if event.AttemptID != "" {
 			line += "  attempt " + event.AttemptID
+		}
+		if event.Guidance != "" {
+			line += "  " + event.Guidance
 		}
 		if event.Checkout != "" {
 			line += "  checkout " + event.Checkout

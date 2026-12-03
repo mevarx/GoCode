@@ -466,8 +466,10 @@ func runHeadless(ctx context.Context, in io.Reader, out io.Writer, loop *agent.A
 			}
 
 			var msg struct {
-				Type string `json:"type"`
-				Text string `json:"text"`
+				Type      string `json:"type"`
+				Text      string `json:"text"`
+				WorkerID  string `json:"worker_id"`
+				AttemptID string `json:"attempt_id"`
 			}
 			if err := json.Unmarshal(line, &msg); err != nil {
 				text := fmt.Sprintf("invalid input: %v", err)
@@ -507,6 +509,18 @@ func runHeadless(ctx context.Context, in io.Reader, out io.Writer, loop *agent.A
 				}
 				if !loop.Steer(msg.Text) {
 					_ = w.write(headlessRecord{Type: "notice", Text: headlessSteerIdleNotice})
+				}
+
+			case "worker_steer", "worker_cancel":
+				result := loop.ControlWorker(agent.WorkerControlRequest{
+					Action:   strings.TrimPrefix(msg.Type, "worker_"),
+					WorkerID: msg.WorkerID, AttemptID: msg.AttemptID, Guidance: msg.Text,
+				})
+				if err := w.encode(struct {
+					Type string `json:"type"`
+					agent.WorkerControlResult
+				}{Type: "worker_control", WorkerControlResult: result}); err != nil {
+					return err
 				}
 
 			case "cancel":

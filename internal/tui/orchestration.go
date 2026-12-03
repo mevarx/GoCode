@@ -29,6 +29,7 @@ type subagentToolEntry struct {
 
 type subagentView struct {
 	id        string
+	attemptID string
 	role      string
 	provider  string
 	model     string
@@ -87,9 +88,10 @@ func (o *orchestrationState) applyEvent(ev agent.SubagentEvent, now time.Time) {
 		o.byID = make(map[string]*subagentView)
 	}
 	sv, exists := o.byID[ev.ID]
-	if !exists {
+	if !exists || (ev.AttemptID != "" && sv.attemptID != "" && ev.AttemptID != sv.attemptID) {
 		sv = &subagentView{
 			id:        ev.ID,
+			attemptID: ev.AttemptID,
 			role:      ev.Role,
 			provider:  ev.Provider,
 			model:     ev.Model,
@@ -98,7 +100,12 @@ func (o *orchestrationState) applyEvent(ev agent.SubagentEvent, now time.Time) {
 			startedAt: now,
 		}
 		o.byID[ev.ID] = sv
-		o.order = append(o.order, ev.ID)
+		if !exists {
+			o.order = append(o.order, ev.ID)
+		}
+	}
+	if ev.AttemptID != "" {
+		sv.attemptID = ev.AttemptID
 	}
 	if ev.Role != "" {
 		sv.role = ev.Role
@@ -592,7 +599,12 @@ func (m *Model) renderSubagentInspector(width, height int) string {
 	rule := lipgloss.NewStyle().Foreground(tk.Separator).Render(strings.Repeat("─", innerW))
 
 	var bodyLines []string
-	bodyLines = append(bodyLines, header, taskLine, rule, "")
+	bodyLines = append(bodyLines, header, taskLine)
+	if sv.isLive() && sv.attemptID != "" {
+		label := "Worker target " + safetext.Sanitize(sv.id+"@"+sv.attemptID)
+		bodyLines = append(bodyLines, strings.Split(ansi.Wrap(label, innerW, ""), "\n")...)
+	}
+	bodyLines = append(bodyLines, rule, "")
 
 	if len(sv.tools) > 0 {
 		for _, tc := range sv.tools {
