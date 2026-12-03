@@ -319,6 +319,15 @@ func TestHeadlessSteerLaneUnchangedWithQueue(t *testing.T) {
 		}
 		_, _ = pw.Write([]byte(`{"type":"steer","text":"focus"}` + "\n"))
 		_, _ = pw.Write([]byte(`{"type":"user","text":"later"}` + "\n"))
+		// A pipe write can finish as soon as the scanner reads the bytes.
+		// Hold round one open until the input loop has admitted both records.
+		deadline := time.Now().Add(3 * time.Second)
+		for (loop.PendingSteering() != 1 || loop.QueuedTurnCount() != 1) && time.Now().Before(deadline) {
+			time.Sleep(time.Millisecond)
+		}
+		if loop.PendingSteering() != 1 || loop.QueuedTurnCount() != 1 {
+			t.Error("headless did not queue the steer and follow-up prompt while round one was blocked")
+		}
 		close(p.release)
 		_, _ = pw.Write([]byte(`{"type":"exit"}` + "\n"))
 		_ = pw.Close()
