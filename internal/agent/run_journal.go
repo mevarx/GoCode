@@ -113,6 +113,9 @@ func (a *AgentLoop) recoverRunJournal(store *session.SessionStore) error {
 	}
 	var applyLock *os.File
 	for _, entry := range entries {
+		if entry.Kind != "tool" && entry.Kind != "apply" {
+			continue
+		}
 		var intent workerApplyIntent
 		if err := json.Unmarshal(entry.Payload, &intent); err != nil {
 			return fmt.Errorf("read operation %s: %w", entry.ID, err)
@@ -134,7 +137,7 @@ func (a *AgentLoop) recoverRunJournal(store *session.SessionStore) error {
 			return err
 		}
 	}
-	running, err := store.JournalEntries(sessionID, workspace, "", "running")
+	running, err := store.JournalEntries(sessionID, workspace, "run", "running")
 	if err != nil {
 		return err
 	}
@@ -143,7 +146,7 @@ func (a *AgentLoop) recoverRunJournal(store *session.SessionStore) error {
 			return err
 		}
 	}
-	return nil
+	return a.recoverWorkers(store)
 }
 
 func (a *AgentLoop) reportRecoveredMutations(addToHistory bool) {
@@ -157,8 +160,13 @@ func (a *AgentLoop) reportRecoveredMutations(addToHistory bool) {
 		return
 	}
 	var notices []string
-	var retryTool, retryWorker bool
+	var retryTool, retryWorker, inspectWorker bool
 	for _, entry := range entries {
+		if entry.Kind == "worker" && entry.Status == string(workerInterrupted) {
+			notices = append(notices, "worker "+entry.ID+" interrupted")
+			inspectWorker = true
+			continue
+		}
 		switch entry.Status {
 		case "recovered applied", "recovered unchanged", "recovered rolled back", "outcome unknown":
 			var intent tools.MutationIntent
@@ -181,6 +189,9 @@ func (a *AgentLoop) reportRecoveredMutations(addToHistory bool) {
 		}
 		if retryWorker {
 			text += "\nUse /worker show ID to review a recovered patch before accepting again."
+		}
+		if inspectWorker {
+			text += "\nUse /worker list to find interrupted tasks and /worker show ID to inspect their attempts."
 		}
 		a.emit(LoopEvent{Kind: EventNotice, Text: text})
 		if addToHistory {

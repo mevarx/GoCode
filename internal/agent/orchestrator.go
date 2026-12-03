@@ -31,18 +31,23 @@ type OrchestrationConfig struct {
 // WorkerResult is the terminal handoff. Live text and tool events continue
 // to be delivered independently to the inspectors.
 type WorkerResult struct {
-	ID           string                 `json:"id"`
-	RunID        string                 `json:"run_id"`
-	Role         string                 `json:"role"`
-	Task         string                 `json:"task"`
-	Provider     string                 `json:"provider"`
-	Model        string                 `json:"model"`
-	Status       SubagentStatus         `json:"status"`
-	Final        string                 `json:"final,omitempty"`
-	Failure      string                 `json:"failure,omitempty"`
-	PatchID      string                 `json:"patch_id,omitempty"`
-	ChangedPaths []string               `json:"changed_paths,omitempty"`
-	Verification []VerificationEvidence `json:"verification,omitempty"`
+	ID            string                 `json:"id"`
+	RunID         string                 `json:"run_id"`
+	AttemptID     string                 `json:"attempt_id,omitempty"`
+	SessionID     string                 `json:"session_id,omitempty"`
+	Mode          string                 `json:"mode,omitempty"`
+	InputRevision string                 `json:"input_revision,omitempty"`
+	Phase         workerPhase            `json:"phase,omitempty"`
+	Role          string                 `json:"role"`
+	Task          string                 `json:"task"`
+	Provider      string                 `json:"provider"`
+	Model         string                 `json:"model"`
+	Status        SubagentStatus         `json:"status"`
+	Final         string                 `json:"final,omitempty"`
+	Failure       string                 `json:"failure,omitempty"`
+	PatchID       string                 `json:"patch_id,omitempty"`
+	ChangedPaths  []string               `json:"changed_paths,omitempty"`
+	Verification  []VerificationEvidence `json:"verification,omitempty"`
 }
 
 func compactWorkerSummary(results []WorkerResult) string {
@@ -232,42 +237,77 @@ func (a *AgentLoop) runWorkers(ctx context.Context, tasks []subagentRequest) []W
 	if runID == "" {
 		runID = session.GenerateID()
 	}
-	var baseline *workerBaseline
-	var baselineErr error
-	for _, req := range tasks {
-		if strings.EqualFold(strings.TrimSpace(req.Mode), "full") {
-			if !a.WorkerSettings.Isolated {
-				baselineErr = errors.New("isolated writing is disabled; use read_only or enable tools.isolated_workers")
-			} else {
-				baseline, baselineErr = captureWorkerBaseline(ctx, a.WorkspaceRoot, a.WorkerSettings.SensitivePatterns)
-			}
-			break
-		}
+	type target struct {
+		provider provider.Provider
+		err      error
 	}
-
-	limit := max(1, a.Orchestration.MaxConcurrent)
-	sem := make(chan struct{}, limit)
+	targets := make([]target, len(tasks))
 	results := make([]WorkerResult, len(tasks))
-	var wg sync.WaitGroup
+	needsBaseline := false
 	for i, req := range tasks {
 		role := strings.TrimSpace(req.Role)
 		if role == "" {
 			role = "worker"
 		}
-		result := WorkerResult{
-			ID: session.GenerateID(), RunID: runID, Role: role,
-			Task: strings.TrimSpace(req.Task),
+		mode := "read_only"
+		if strings.EqualFold(strings.TrimSpace(req.Mode), "full") {
+			mode = "full"
 		}
 		p, providerName, model, targetErr := a.resolveSubagentTarget(req)
-		result.Provider, result.Model = providerName, model
+		result := WorkerResult{
+			ID: session.GenerateID(), AttemptID: session.GenerateID(), RunID: runID,
+			Role: role, Task: strings.TrimSpace(req.Task), Mode: mode,
+			Provider: providerName, Model: model, Status: SubagentQueued,
+		}
+		if a.Session != nil {
+			result.SessionID = a.Session.ID()
+		}
+		if err := a.transitionWorker(savedWorker{Result: result}, workerQueued, ""); err != nil {
+			result.Status, result.Phase = SubagentError, workerFailed
+			result.Failure = fmt.Sprintf("Could not record queued worker: %v", err)
+			a.emitWorker(result, SubagentEvent{Status: result.Status, Summary: result.Failure, Result: &result})
+		} else {
+			result.Phase = workerQueued
+			a.emitWorker(result, SubagentEvent{Status: SubagentQueued})
+			needsBaseline = needsBaseline || mode == "full"
+		}
+		targets[i] = target{provider: p, err: targetErr}
+		results[i] = result
+	}
+
+	var baseline *workerBaseline
+	var baselineErr error
+	var inputRevision string
+	if needsBaseline {
+		if !a.WorkerSettings.Isolated {
+			baselineErr = errors.New("isolated writing is disabled; use read_only or enable tools.isolated_workers")
+		} else {
+			baseline, baselineErr = captureWorkerBaseline(ctx, a.WorkspaceRoot, a.WorkerSettings.SensitivePatterns)
+			if baselineErr == nil {
+				inputRevision = baseline.revision()
+			}
+		}
+	}
+
+	limit := max(1, a.Orchestration.MaxConcurrent)
+	sem := make(chan struct{}, limit)
+	var wg sync.WaitGroup
+	for i, result := range results {
+		if result.Phase != workerQueued {
+			continue
+		}
+		if result.Mode == "full" {
+			result.InputRevision = inputRevision
+		}
+		target := targets[i]
 		wg.Go(func() {
 			select {
 			case sem <- struct{}{}:
 				defer func() { <-sem }()
-				results[i] = a.runSubagent(ctx, req, result, baseline, baselineErr, p, targetErr)
+				results[i] = a.runSubagent(ctx, result, baseline, baselineErr, target.provider, target.err)
 			case <-ctx.Done():
 				result.Status, result.Failure = SubagentCanceled, ctx.Err().Error()
-				results[i] = a.finishWorker(result, nil, 0, 0)
+				results[i], _ = a.finishWorker(result, nil, 0, 0)
 			}
 		})
 	}
@@ -322,12 +362,12 @@ func (a *AgentLoop) buildReadOnlyWorkerRegistry() *tools.Registry {
 }
 
 func (a *AgentLoop) emitWorker(result WorkerResult, event SubagentEvent) {
-	event.ID, event.Role, event.Task = result.ID, result.Role, result.Task
+	event.ID, event.AttemptID, event.Role, event.Task = result.ID, result.AttemptID, result.Role, result.Task
 	event.Provider, event.Model = result.Provider, result.Model
 	a.emit(LoopEvent{Kind: EventSubagentUpdate, Subagent: &event})
 }
 
-func (a *AgentLoop) finishWorker(result WorkerResult, patch *workerPatch, elapsed time.Duration, tokens int) WorkerResult {
+func (a *AgentLoop) finishWorker(result WorkerResult, patch *workerPatch, elapsed time.Duration, tokens int) (WorkerResult, bool) {
 	result.Final = boundedWorkerText(result.Final, 96<<10)
 	result.Failure = boundedWorkerText(result.Failure, 2000)
 	if patch != nil {
@@ -336,11 +376,14 @@ func (a *AgentLoop) finishWorker(result WorkerResult, patch *workerPatch, elapse
 			result.ChangedPaths = append(result.ChangedPaths, file.Path)
 		}
 	}
-	if err := a.saveWorker(result, patch); err != nil {
+	err := a.saveWorker(result, patch)
+	if err != nil {
 		result.Status = SubagentError
 		result.Failure = fmt.Sprintf("could not persist worker result: %v", err)
 		result.PatchID, result.ChangedPaths = "", nil
+		patch = nil
 	}
+	result.Phase = terminalWorkerPhase(result, patch)
 	summary := result.Final
 	if result.Failure != "" {
 		summary = result.Failure
@@ -348,10 +391,10 @@ func (a *AgentLoop) finishWorker(result WorkerResult, patch *workerPatch, elapse
 	a.emitWorker(result, SubagentEvent{
 		Status: result.Status, Summary: summary, Elapsed: elapsed, Tokens: tokens, Result: &result,
 	})
-	return result
+	return result, err == nil
 }
 
-func (a *AgentLoop) runSubagent(ctx context.Context, req subagentRequest, result WorkerResult, baseline *workerBaseline, baselineErr error, p provider.Provider, targetErr error) (ret WorkerResult) {
+func (a *AgentLoop) runSubagent(ctx context.Context, result WorkerResult, baseline *workerBaseline, baselineErr error, p provider.Provider, targetErr error) (ret WorkerResult) {
 	started := time.Now()
 	var patch *workerPatch
 	var totalTokens int
@@ -359,8 +402,9 @@ func (a *AgentLoop) runSubagent(ctx context.Context, req subagentRequest, result
 	var disposable string
 	result.Status = SubagentError
 	defer func() {
-		ret = a.finishWorker(ret, patch, time.Since(started), totalTokens)
-		if disposable != "" {
+		var recorded bool
+		ret, recorded = a.finishWorker(ret, patch, time.Since(started), totalTokens)
+		if disposable != "" && (recorded || result.Phase != workerRunning) {
 			_ = os.RemoveAll(disposable)
 		}
 	}()
@@ -379,7 +423,7 @@ func (a *AgentLoop) runSubagent(ctx context.Context, req subagentRequest, result
 	}
 	providerName, model := result.Provider, result.Model
 
-	isolated := strings.EqualFold(strings.TrimSpace(req.Mode), "full")
+	isolated := result.Mode == "full"
 	var tree string
 	if isolated {
 		if baselineErr == nil {
@@ -394,10 +438,11 @@ func (a *AgentLoop) runSubagent(ctx context.Context, req subagentRequest, result
 		}
 		root = disposable
 	}
-	if err := a.saveWorkerStatus(result, "running"); err != nil {
+	if err := a.transitionWorker(savedWorker{Result: result, Checkout: disposable}, workerRunning, string(workerQueued)); err != nil {
 		result.Failure = err.Error()
 		return result
 	}
+	result.Phase = workerRunning
 	a.emitWorker(result, SubagentEvent{Status: SubagentThinking})
 
 	childSession := NewSession(model)

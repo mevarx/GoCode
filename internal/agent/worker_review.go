@@ -8,8 +8,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
+	"time"
 
 	"github.com/mevarx/Perrin/internal/ignore"
 	"github.com/mevarx/Perrin/internal/session"
@@ -22,86 +22,8 @@ type WorkerSettings struct {
 	SensitivePatterns []string
 }
 
-type savedWorker struct {
-	Result   WorkerResult
-	Patch    *workerPatch
-	Rejected bool
-}
-
-func (a *AgentLoop) saveWorkerStatus(result WorkerResult, status string) error {
-	if store := a.journalStore(); store != nil {
-		data, err := json.Marshal(savedWorker{Result: result})
-		if err != nil {
-			return err
-		}
-		return store.PutJournalEntry(a.Session.ID(), a.WorkspaceRoot, session.JournalEntry{
-			ID: result.ID, RunID: result.RunID, Kind: "worker", Status: status, Payload: data,
-		})
-	}
-	return nil
-}
-
-func (a *AgentLoop) saveWorker(result WorkerResult, patch *workerPatch) error {
-	if store := a.journalStore(); store != nil {
-		data, err := json.Marshal(savedWorker{Result: result, Patch: patch})
-		if err != nil {
-			return err
-		}
-		return store.PutJournalEntry(a.Session.ID(), a.WorkspaceRoot, session.JournalEntry{
-			ID: result.ID, RunID: result.RunID, Kind: "worker", Status: string(result.Status), Payload: data,
-		})
-	}
-	if patch != nil {
-		a.workerMu.Lock()
-		defer a.workerMu.Unlock()
-		if a.workers == nil {
-			a.workers = make(map[string]savedWorker)
-		}
-		a.workers[patch.ID] = savedWorker{Result: result, Patch: patch}
-	}
-	return nil
-}
-
-func (a *AgentLoop) reviewableWorkers() ([]savedWorker, error) {
-	if store := a.journalStore(); store != nil {
-		entries, err := store.JournalEntries(a.Session.ID(), a.WorkspaceRoot, "worker", "")
-		if err != nil {
-			return nil, err
-		}
-		var workers []savedWorker
-		for _, entry := range entries {
-			var worker savedWorker
-			if err := json.Unmarshal(entry.Payload, &worker); err != nil {
-				return nil, err
-			}
-			worker.Rejected = entry.Status == "rejected"
-			if worker.Patch != nil {
-				workers = append(workers, worker)
-			}
-		}
-		return workers, nil
-	}
-	a.workerMu.Lock()
-	defer a.workerMu.Unlock()
-	workers := make([]savedWorker, 0, len(a.workers))
-	for _, worker := range a.workers {
-		workers = append(workers, worker)
-	}
-	sort.Slice(workers, func(i, j int) bool { return workers[i].Result.ID < workers[j].Result.ID })
-	return workers, nil
-}
-
 func (a *AgentLoop) workerForPatch(id string) (savedWorker, error) {
-	workers, err := a.reviewableWorkers()
-	if err != nil {
-		return savedWorker{}, err
-	}
-	for _, worker := range workers {
-		if worker.Patch.ID == id {
-			return worker, nil
-		}
-	}
-	return savedWorker{}, fmt.Errorf("worker patch %q was not found in this session and workspace", id)
+	return a.findWorker(id, false)
 }
 
 func (a *AgentLoop) applyStatus(id string) (string, error) {
@@ -199,7 +121,10 @@ func (t *workerPatchTool) Execute(ctx context.Context, args json.RawMessage) (to
 		return tools.Result{Error: err.Error()}, nil
 	}
 	if !t.apply {
-		output := compactWorkerSummary([]WorkerResult{worker.Result})
+		if status == "completed" || status == "recovered applied" {
+			worker.Result.Phase = workerCompleted
+		}
+		output := workerTaskSummary(worker)
 		if status != "" {
 			output += "\nApply status: " + status
 		}
@@ -215,7 +140,8 @@ func (t *workerPatchTool) Execute(ctx context.Context, args json.RawMessage) (to
 				diff = effective.Diff
 			}
 		}
-		return tools.Result{Output: output, Diff: diff}, nil
+		data := workerResultData(worker.Result)
+		return tools.Result{Output: output, Diff: diff, Data: data}, nil
 	}
 	if status == "completed" || status == "recovered applied" {
 		return tools.Result{Output: "Worker patch " + patch.ID + " was already applied.", SkipVerification: true}, nil
@@ -256,7 +182,7 @@ func (a *AgentLoop) workerCommand(ctx context.Context, args []string) {
 		action = args[0]
 	}
 	if action == "list" && len(args) <= 1 {
-		workers, err := a.reviewableWorkers()
+		workers, err := a.savedWorkers()
 		if err != nil {
 			a.emit(LoopEvent{Kind: EventError, Text: err.Error()})
 			return
@@ -265,6 +191,10 @@ func (a *AgentLoop) workerCommand(ctx context.Context, args []string) {
 		defer a.reviewMu.Unlock()
 		var lines []string
 		for _, worker := range workers {
+			if worker.Patch == nil {
+				lines = append(lines, fmt.Sprintf("%s  %s  %s", worker.Result.ID, worker.Result.Role, worker.Result.Phase))
+				continue
+			}
 			status, err := a.applyStatus(worker.Patch.ID)
 			if err != nil {
 				a.emit(LoopEvent{Kind: EventError, Text: err.Error()})
@@ -276,16 +206,16 @@ func (a *AgentLoop) workerCommand(ctx context.Context, args []string) {
 			if status == "" {
 				status = "ready for review"
 			}
-			lines = append(lines, fmt.Sprintf("%s  %s  %s", worker.Patch.ID, worker.Result.Role, status))
+			lines = append(lines, fmt.Sprintf("%s  %s  %s  (worker %s)", worker.Patch.ID, worker.Result.Role, status, worker.Result.ID))
 		}
 		if len(lines) == 0 {
-			lines = append(lines, "No worker patches in this session.")
+			lines = append(lines, "No workers in this session.")
 		}
 		a.emit(LoopEvent{Kind: EventNotice, Text: strings.Join(lines, "\n")})
 		return
 	}
-	if len(args) != 2 || (action != "show" && action != "accept" && action != "reject") {
-		a.emit(LoopEvent{Kind: EventError, Text: "Usage: /worker [list|show ID|accept ID|reject ID]"})
+	if len(args) != 2 || (action != "show" && action != "history" && action != "accept" && action != "reject") {
+		a.emit(LoopEvent{Kind: EventError, Text: "Usage: /worker [list|show ID|history ID|accept ID|reject ID]"})
 		return
 	}
 	if action == "reject" {
@@ -297,14 +227,32 @@ func (a *AgentLoop) workerCommand(ctx context.Context, args []string) {
 		}
 		return
 	}
+	id := args[1]
+	if action == "show" || action == "history" {
+		worker, err := a.findWorker(id, true)
+		if err != nil {
+			a.emit(LoopEvent{Kind: EventError, Text: err.Error()})
+			return
+		}
+		if action == "history" {
+			a.showWorkerHistory(worker)
+			return
+		}
+		if worker.Patch == nil {
+			data := workerResultData(worker.Result)
+			a.emit(LoopEvent{Kind: EventToolResult, Tool: "inspect_worker", Text: workerTaskSummary(worker), Data: data})
+			return
+		}
+		id = worker.Patch.ID
+	}
 	tool := &workerPatchTool{loop: a, apply: action == "accept"}
-	input, _ := json.Marshal(map[string]string{"patch_id": args[1]})
+	input, _ := json.Marshal(map[string]string{"patch_id": id})
 	result, err := a.Approval.WrapExecution(ctx, tool, input)
 	if err != nil {
 		a.emit(LoopEvent{Kind: EventError, Text: err.Error()})
 		return
 	}
-	a.emit(LoopEvent{Kind: EventToolResult, Tool: tool.Spec().Name, Text: result.String(), Diff: result.Diff, IsError: result.Error != ""})
+	a.emit(LoopEvent{Kind: EventToolResult, Tool: tool.Spec().Name, Text: result.String(), Diff: result.Diff, Data: result.Data, IsError: result.Error != ""})
 	if action == "accept" && result.Executed && result.Error == "" && !result.SkipVerification {
 		a.runAutoVerify(ctx)
 	}
@@ -325,14 +273,43 @@ func (a *AgentLoop) rejectWorkerPatch(id string) error {
 	if worker.Rejected {
 		return nil
 	}
-	if store := a.journalStore(); store != nil {
-		return store.FinishJournalEntry(a.Session.ID(), a.WorkspaceRoot, worker.Result.ID, string(worker.Result.Status), "rejected")
-	}
-	a.workerMu.Lock()
-	defer a.workerMu.Unlock()
 	worker.Rejected = true
-	a.workers[id] = worker
-	return nil
+	return a.transitionWorker(worker, workerRejected, worker.status)
+}
+
+func (a *AgentLoop) showWorkerHistory(worker savedWorker) {
+	events, err := a.workerHistory(worker.Result.ID)
+	if err != nil {
+		a.emit(LoopEvent{Kind: EventError, Text: err.Error()})
+		return
+	}
+	lines := []string{"Worker " + worker.Result.ID}
+	details := struct {
+		WorkerID    string             `json:"worker_id"`
+		Transitions []workerTransition `json:"transitions"`
+		ApplyStatus string             `json:"apply_status,omitempty"`
+	}{WorkerID: worker.Result.ID, Transitions: events}
+	for _, event := range events {
+		lines = append(lines, fmt.Sprintf("%s  %s", event.At.Format(time.RFC3339), event.Phase))
+	}
+	if len(events) == 0 {
+		lines = append(lines, "No transitions recorded. Current phase: "+string(worker.Result.Phase))
+	}
+	if worker.Patch != nil {
+		a.reviewMu.Lock()
+		status, err := a.applyStatus(worker.Patch.ID)
+		a.reviewMu.Unlock()
+		if err != nil {
+			a.emit(LoopEvent{Kind: EventError, Text: err.Error()})
+			return
+		}
+		if status != "" {
+			details.ApplyStatus = status
+			lines = append(lines, "Apply status: "+status)
+		}
+	}
+	data, _ := json.Marshal(details)
+	a.emit(LoopEvent{Kind: EventToolResult, Tool: "worker_history", Text: strings.Join(lines, "\n"), Data: data})
 }
 
 func (a *AgentLoop) applyWorkerPatch(patch *workerPatch) tools.Result {

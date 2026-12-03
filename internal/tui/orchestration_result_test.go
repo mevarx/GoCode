@@ -28,11 +28,11 @@ func TestWorkerInspectorClosesEmptyConcurrentToolResultAndShowsPatch(t *testing.
 	send(agent.SubagentEvent{Status: agent.SubagentWorking, Delta: "working narration"})
 	send(agent.SubagentEvent{
 		Status: agent.SubagentDone, Summary: "\x1b[2JFinal report",
-		Result: &agent.WorkerResult{PatchID: "edit-id", ChangedPaths: []string{"x.go"},
+		Result: &agent.WorkerResult{AttemptID: "attempt", PatchID: "edit-id", ChangedPaths: []string{"x.go"},
 			Verification: []agent.VerificationEvidence{{Status: agent.VerifySkipped}}},
 	})
 	view := m.renderSubagentInspector(100, 25)
-	for _, want := range []string{"Final report", "/worker show edit-id", "Verification: skipped"} {
+	for _, want := range []string{"Final report", "/worker show edit-id", "/worker history worker", "Verification: skipped"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("worker inspector missing %q", want)
 		}
