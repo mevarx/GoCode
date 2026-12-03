@@ -134,9 +134,9 @@ func (s *SessionStore) RecordWorkerTransition(sessionID, workspace string, worke
 	} else {
 		var result sql.Result
 		result, err = tx.Exec(`
-			UPDATE run_journal SET status = ?, payload = ?
+			UPDATE run_journal SET run_id = ?, status = ?, payload = ?
 			WHERE session_id = ? AND workspace = ? AND id = ? AND kind = 'worker' AND status = ?
-		`, worker.Status, worker.Payload, sessionID, workspace, worker.ID, expected)
+		`, worker.RunID, worker.Status, worker.Payload, sessionID, workspace, worker.ID, expected)
 		if err == nil {
 			var n int64
 			n, err = result.RowsAffected()

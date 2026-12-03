@@ -25,18 +25,32 @@ const (
 )
 
 type savedWorker struct {
-	Result   WorkerResult
-	Patch    *workerPatch
-	Checkout string `json:",omitempty"`
-	Rejected bool   `json:",omitempty"`
-	status   string
+	Result      WorkerResult
+	Patch       *workerPatch
+	Checkout    string `json:",omitempty"`
+	Rejected    bool   `json:",omitempty"`
+	status      string
+	resumedFrom *workerAttemptReference
 }
 
 type workerTransition struct {
-	WorkerID  string      `json:"worker_id"`
-	AttemptID string      `json:"attempt_id"`
-	Phase     workerPhase `json:"phase"`
-	At        time.Time   `json:"at"`
+	WorkerID      string                  `json:"worker_id"`
+	AttemptID     string                  `json:"attempt_id"`
+	RunID         string                  `json:"run_id,omitempty"`
+	InputRevision string                  `json:"input_revision,omitempty"`
+	Checkout      string                  `json:"checkout,omitempty"`
+	ResumedFrom   *workerAttemptReference `json:"resumed_from,omitempty"`
+	Phase         workerPhase             `json:"phase"`
+	At            time.Time               `json:"at"`
+}
+
+// workerAttemptReference preserves the old checkout and snapshot even for
+// interrupted rows recorded before history included this information.
+type workerAttemptReference struct {
+	AttemptID     string `json:"attempt_id"`
+	RunID         string `json:"run_id"`
+	InputRevision string `json:"input_revision,omitempty"`
+	Checkout      string `json:"checkout,omitempty"`
 }
 
 func terminalWorkerPhase(result WorkerResult, patch *workerPatch) workerPhase {
@@ -56,7 +70,13 @@ func (a *AgentLoop) transitionWorker(worker savedWorker, phase workerPhase, expe
 	worker.Result.Phase = phase
 	worker.status = string(phase)
 	result := worker.Result
-	event := workerTransition{WorkerID: result.ID, AttemptID: result.AttemptID, Phase: phase, At: time.Now().UTC()}
+	event := workerTransition{
+		WorkerID: result.ID, AttemptID: result.AttemptID, RunID: result.RunID,
+		InputRevision: result.InputRevision, ResumedFrom: worker.resumedFrom, Phase: phase, At: time.Now().UTC(),
+	}
+	if phase == workerInterrupted {
+		event.Checkout = boundedWorkerText(worker.Checkout, 1024)
+	}
 	if store := a.journalStore(); store != nil {
 		data, err := json.Marshal(worker)
 		if err != nil {
@@ -211,8 +231,13 @@ func workerTaskSummary(worker savedWorker) string {
 	if r.Task != "" {
 		parts = append(parts, "Task: "+boundedWorkerText(r.Task, 3000))
 	}
-	if worker.Checkout != "" && r.Phase == workerInterrupted {
-		parts = append(parts, "Last checkout: "+boundedWorkerText(worker.Checkout, 1024))
+	if r.Phase == workerInterrupted {
+		if worker.Checkout != "" {
+			parts = append(parts, "Last checkout: "+boundedWorkerText(worker.Checkout, 1024))
+		}
+		if r.hasResumeInput() {
+			parts = append(parts, "Start a fresh attempt with /worker resume "+r.ID)
+		}
 	}
 	text, _ := tools.RedactToolOutput(strings.Join(parts, "\n"))
 	return text

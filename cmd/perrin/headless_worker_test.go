@@ -123,4 +123,13 @@ func TestHeadlessWorkerPatchReviewAndApply(t *testing.T) {
 	if !found {
 		t.Fatal("no structured history in headless output")
 	}
+	for _, rec := range run("/worker resume " + workerID) {
+		if rec["type"] == "tool_result" && rec["tool"] == "resume_worker" {
+			if rec["is_error"] != true {
+				t.Fatalf("resume accepted an already applied worker: %+v", rec)
+			}
+			return
+		}
+	}
+	t.Fatal("no resume result in headless output")
 }
