@@ -126,8 +126,8 @@ func waitForChildPID(t *testing.T, path string) int {
 	}
 }
 
-// waitForProcessExit requires kill(2) to report ESRCH, i.e. the child is gone
-// rather than merely stopped.
+// waitForProcessExit checks that the child can no longer execute. Containers
+// without a reaping init may retain an exited child as a zombie.
 func waitForProcessExit(t *testing.T, pid int) {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
@@ -137,7 +137,14 @@ func waitForProcessExit(t *testing.T, pid int) {
 		case errors.Is(err, syscall.ESRCH):
 			return
 		case err == nil, errors.Is(err, syscall.EPERM):
-			// Still alive (or a live zombie we cannot signal); keep polling.
+			// Linux exposes a terminated but unreaped process via procfs.
+			stat, readErr := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+			if readErr == nil {
+				_, state, ok := strings.Cut(string(stat), ") ")
+				if ok && strings.HasPrefix(state, "Z ") {
+					return
+				}
+			}
 		default:
 			t.Fatalf("kill(%d, 0): %v", pid, err)
 		}

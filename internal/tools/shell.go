@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os/exec"
 	"runtime"
 	"strings"
@@ -86,35 +87,10 @@ func (s *ShellExecTool) Execute(ctx context.Context, args json.RawMessage) (Resu
 	timeoutCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	var cmd *exec.Cmd
-	if runtime.GOOS == "windows" {
-		cmd = exec.Command("cmd", "/C", a.Command)
-	} else {
-		cmd = exec.Command("sh", "-c", a.Command)
-	}
-
-	// SECURITY: the shell leads its own process group so timeout/cancellation can
-	// terminate every descendant, not just the shell itself.
-	configureShellProcess(cmd)
-
-	// SECURITY: never hand provider credentials to the command's environment.
-	cmd.Env = ScrubbedEnv(s.EnvScrub)
-
-	if s.WorkspaceRoot != "" {
-		cmd.Dir = s.WorkspaceRoot
-	}
-
-	// SECURITY: WaitDelay bounds Wait so a backgrounded grandchild inheriting the pipe cannot hang Execute.
-	cmd.WaitDelay = waitDelayGrace
-
-	// SECURITY: cap capture during execution so a command emitting gigabytes is never fully buffered.
 	maxOutput := s.maxOutput()
 	stdoutBuf := &cappedWriter{max: maxOutput}
 	stderrBuf := &cappedWriter{max: maxOutput}
-	cmd.Stdout = stdoutBuf
-	cmd.Stderr = stderrBuf
-
-	err := runShellProcess(timeoutCtx, cmd)
+	err := RunWorkspaceCommand(timeoutCtx, s.WorkspaceRoot, a.Command, s.EnvScrub, stdoutBuf, stderrBuf)
 
 	stdoutStr := stdoutBuf.String()
 	if stdoutBuf.capped {
@@ -173,6 +149,29 @@ func (s *ShellExecTool) Execute(ctx context.Context, args json.RawMessage) (Resu
 // graceful interrupt before its process group is killed outright.
 const shellTerminateGrace = 2 * time.Second
 
+// RunWorkspaceCommand runs a shell command using the same environment and
+// cancellation rules as shell_exec. Callers supply bounded output writers.
+func RunWorkspaceCommand(ctx context.Context, root, command string, scrub []string, stdout, stderr io.Writer) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	var cmd *exec.Cmd
+	if runtime.GOOS == "windows" {
+		cmd = exec.Command("cmd", "/C", command)
+	} else {
+		cmd = exec.Command("sh", "-c", command)
+	}
+	configureShellProcess(cmd)
+	cmd.Dir = root
+	cmd.Env = ScrubbedEnv(scrub)
+	if root != "" && runtime.GOOS != "windows" {
+		cmd.Env = append(cmd.Env, "PWD="+root)
+	}
+	cmd.WaitDelay = waitDelayGrace
+	cmd.Stdout, cmd.Stderr = stdout, stderr
+	return runShellProcess(ctx, cmd)
+}
+
 // runShellProcess starts cmd and waits for it, terminating the shell's whole
 // process group when ctx is done. Wait is called exactly once and the wait
 // goroutine is always drained, so no pipes or goroutines leak.
@@ -198,6 +197,7 @@ func runShellProcess(ctx context.Context, cmd *exec.Cmd) error {
 	defer grace.Stop()
 	select {
 	case err := <-waitDone:
+		_ = killShellProcess(cmd)
 		return err
 	case <-grace.C:
 		_ = killShellProcess(cmd)

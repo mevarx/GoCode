@@ -27,7 +27,9 @@ type CommandContext struct {
 	// (PreCompact deny blocks /compact too). Nil means no hooks.
 	Hooks *hooks.Runner
 	// Plan, when set, is restated in the compaction summary prompt.
-	Plan *tools.PlanStore
+	Plan         *tools.PlanStore
+	ReviewWorker func(context.Context, []string)
+	RecoverRun   func([]string) CommandResult
 
 	// Ctx is the caller's context, installed by HandleCommand before the
 	// handler runs. Handlers that are invoked directly (tests, the palette)
@@ -134,6 +136,29 @@ func init() {
 			Description: "Browse & configure all available providers",
 			Usage:       "/providers",
 			Handle:      handleProviders,
+		},
+		{
+			Name:        "/recover",
+			Description: "Review interrupted operations or authorize a new attempt",
+			Usage:       "/recover [retry ID]",
+			Handle: func(c CommandContext, args string) CommandResult {
+				if c.RecoverRun == nil {
+					return CommandResult{Handled: true, Error: errors.New("recovery requires a running Perrin session")}
+				}
+				return c.RecoverRun(strings.Fields(args))
+			},
+		},
+		{
+			Name:        "/worker",
+			Description: "Review or apply an isolated worker patch",
+			Usage:       "/worker [list|show ID|accept ID|reject ID]",
+			Handle: func(c CommandContext, args string) CommandResult {
+				if c.ReviewWorker == nil {
+					return CommandResult{Handled: true, Error: errors.New("worker review requires a running Perrin session")}
+				}
+				c.ReviewWorker(c.Context(), strings.Fields(args))
+				return CommandResult{Handled: true}
+			},
 		},
 		{
 			Name:        "/orchestrate",

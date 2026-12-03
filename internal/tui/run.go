@@ -59,6 +59,8 @@ func Run(
 	theme ThemeSettings,
 	sidebar SidebarInfo,
 	hookRunner *hooks.Runner,
+	workers agent.WorkerSettings,
+	orchestration agent.OrchestrationConfig,
 ) error {
 	// Resolve the theme before any model exists: the style bag is global, so
 	// doing it here means the very first frame is already painted correctly.
@@ -83,7 +85,8 @@ func Run(
 	// the hook engine is built once in main and shared by every UI path.
 	// Nil means no hooks configured: zero overhead.
 	engine.Hooks = hookRunner
-	engine.EnsureSystemPrompt()
+	engine.WorkerSettings = workers
+	engine.SetOrchestration(orchestration)
 
 	// /commit reuses tool-approval modal so user sees the prompt.
 	engine.AskApproval = func(prompt string) bool {
@@ -132,6 +135,7 @@ func Run(
 	// the queued-pills indicator reads the dispatcher's pending-turn
 	// count live from the engine.
 	m.engine = engine
+	m.orch.cfg = engine.Orchestration
 	m.themeName = applied.Name
 	m.transparent = theme.Transparent
 	m.configPath = theme.ConfigPath

@@ -86,6 +86,9 @@ func TestUnknownThemeFallsBackToDefault(t *testing.T) {
 
 func TestViewPaintsAppBackgroundEveryPath(t *testing.T) {
 	restoreTheme(t)
+	oldCaps := capabilities
+	t.Cleanup(func() { capabilities = oldCaps })
+	capabilities.NoColor, capabilities.Dumb = false, false
 	m := newThemeTestModel()
 	m.width, m.height = 100, 30
 

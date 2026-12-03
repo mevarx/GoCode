@@ -110,6 +110,8 @@ perrin --provider ollama
 | `/provider`, `/providers` | Interactive provider setup, ping test, and mid-session switch |
 | `/model [id]` | Show or switch active model (after provider setup) |
 | `/orchestrate` (`/orch`) | Configure multi-provider orchestrator & subagent workers |
+| `/worker [list\|show ID\|accept ID\|reject ID]` | Review and decide on an isolated worker patch |
+| `/recover [retry ID]` | Review interrupted operations and authorize a new attempt |
 | `/theme [name]` | Open live theme picker or apply a theme |
 | `/sessions [id]`, `/new` | Browse/resume saved sessions or start fresh |
 | `/compact`, `/stats` | Summarize earlier turns or inspect token usage |

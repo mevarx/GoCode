@@ -24,13 +24,13 @@ func (p *errorProvider) Stream(context.Context, string, []provider.Message, []pr
 }
 
 // TestCommandRegistryShape pins the registry contract the palette, completion
-// and /help all depend on: 13 unique commands, each with metadata and a
+// and /help all depend on: 15 unique commands, each with metadata and a
 // handler, and no duplicate names or aliases.
 func TestCommandRegistryShape(t *testing.T) {
 	specs := Commands()
 	want := []string{
 		"/help", "/clear", "/compact", "/stats", "/new", "/sessions",
-		"/resume", "/commit", "/providers", "/provider", "/orchestrate", "/model",
+		"/resume", "/commit", "/providers", "/provider", "/recover", "/worker", "/orchestrate", "/model",
 		"/exit",
 	}
 	if len(specs) != len(want) {

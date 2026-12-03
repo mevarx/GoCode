@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/mevarx/Perrin/internal/agent"
+	"github.com/mevarx/Perrin/internal/safetext"
 )
 
 type agentSubagentMsg struct {
@@ -18,6 +19,7 @@ type agentSubagentMsg struct {
 }
 
 type subagentToolEntry struct {
+	id     string
 	name   string
 	args   string
 	result string
@@ -38,6 +40,7 @@ type subagentView struct {
 	elapsed   time.Duration
 	tokens    int
 	startedAt time.Time
+	result    *agent.WorkerResult
 }
 
 type orchestrationState struct {
@@ -71,6 +74,15 @@ func newOrchestrationState() orchestrationState {
 }
 
 func (o *orchestrationState) applyEvent(ev agent.SubagentEvent, now time.Time) {
+	ev.Role = safetext.Sanitize(ev.Role)
+	ev.Provider = safetext.Sanitize(ev.Provider)
+	ev.Model = safetext.Sanitize(ev.Model)
+	ev.Task = safetext.Sanitize(ev.Task)
+	ev.Delta = safetext.Sanitize(ev.Delta)
+	ev.ToolName = safetext.Sanitize(ev.ToolName)
+	ev.ToolArgs = safetext.Sanitize(ev.ToolArgs)
+	ev.ToolResult = safetext.Sanitize(ev.ToolResult)
+	ev.Summary = safetext.Sanitize(ev.Summary)
 	if o.byID == nil {
 		o.byID = make(map[string]*subagentView)
 	}
@@ -103,15 +115,18 @@ func (o *orchestrationState) applyEvent(ev agent.SubagentEvent, now time.Time) {
 	if ev.Status != "" {
 		sv.status = ev.Status
 	}
-	if ev.Delta != "" {
+	if ev.Delta != "" && sv.output.Len() < 96<<10 {
 		sv.output.WriteString(ev.Delta)
 	}
+	if ev.Result != nil {
+		sv.result = ev.Result
+	}
 	if ev.ToolName != "" {
-		if ev.ToolResult != "" || ev.ToolIsErr {
-			// Match the latest unfinished tool entry with the same name.
+		if ev.ToolFinished || ev.ToolResult != "" || ev.ToolIsErr {
+			// Match by call ID; older events without an ID still match by name.
 			matched := false
 			for i := len(sv.tools) - 1; i >= 0; i-- {
-				if sv.tools[i].name == ev.ToolName && !sv.tools[i].done {
+				if !sv.tools[i].done && sv.tools[i].name == ev.ToolName && sv.tools[i].id == ev.ToolCallID {
 					sv.tools[i].result = ev.ToolResult
 					sv.tools[i].done = true
 					sv.tools[i].isErr = ev.ToolIsErr
@@ -121,6 +136,7 @@ func (o *orchestrationState) applyEvent(ev agent.SubagentEvent, now time.Time) {
 			}
 			if !matched {
 				sv.tools = append(sv.tools, subagentToolEntry{
+					id:     ev.ToolCallID,
 					name:   ev.ToolName,
 					args:   ev.ToolArgs,
 					result: ev.ToolResult,
@@ -130,6 +146,7 @@ func (o *orchestrationState) applyEvent(ev agent.SubagentEvent, now time.Time) {
 			}
 		} else {
 			sv.tools = append(sv.tools, subagentToolEntry{
+				id:   ev.ToolCallID,
 				name: ev.ToolName,
 				args: ev.ToolArgs,
 			})
@@ -517,7 +534,7 @@ func (m *Model) renderOrchestrationBar(width int) string {
 				continue
 			}
 			glyph := "✓"
-			if sv.status == agent.SubagentError {
+			if !sv.isLive() && sv.status != agent.SubagentDone {
 				glyph = "✗"
 			} else if sv.isLive() {
 				glyph = spinners[(frame/2)%len(spinners)]
@@ -554,7 +571,7 @@ func (m *Model) renderSubagentInspector(width, height int) string {
 	}
 	spinners := []string{"◐", "◓", "◑", "◒"}
 	icon := "✓"
-	if sv.status == agent.SubagentError {
+	if !sv.isLive() && sv.status != agent.SubagentDone {
 		icon = "✗"
 	} else if sv.isLive() {
 		icon = spinners[(frame/2)%len(spinners)]
@@ -601,7 +618,15 @@ func (m *Model) renderSubagentInspector(width, height int) string {
 	}
 
 	out := sv.output.String()
-	if out == "" && sv.summary != "" {
+	if sv.result != nil {
+		out = sv.summary
+		if sv.result.PatchID != "" {
+			bodyLines = append(bodyLines, fmt.Sprintf("Review %d changed files with /worker show %s", len(sv.result.ChangedPaths), sv.result.PatchID))
+		}
+		if checks := sv.result.Verification; len(checks) > 0 {
+			bodyLines = append(bodyLines, "Verification: "+string(checks[len(checks)-1].Status))
+		}
+	} else if out == "" {
 		out = sv.summary
 	}
 	if out == "" {

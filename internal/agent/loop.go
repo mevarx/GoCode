@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os/exec"
-	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -66,31 +64,36 @@ const (
 type SubagentStatus string
 
 const (
-	SubagentQueued   SubagentStatus = "queued"
-	SubagentThinking SubagentStatus = "thinking"
-	SubagentWorking  SubagentStatus = "working"
-	SubagentTool     SubagentStatus = "tool"
-	SubagentDone     SubagentStatus = "done"
-	SubagentError    SubagentStatus = "error"
+	SubagentQueued      SubagentStatus = "queued"
+	SubagentThinking    SubagentStatus = "thinking"
+	SubagentWorking     SubagentStatus = "working"
+	SubagentTool        SubagentStatus = "tool"
+	SubagentDone        SubagentStatus = "done"
+	SubagentError       SubagentStatus = "error"
+	SubagentCanceled    SubagentStatus = "canceled"
+	SubagentUnavailable SubagentStatus = "isolation_unavailable"
 )
 
 // SubagentEvent reports live telemetry, text deltas, and tool activity from a
 // delegated child subagent to the front-end read-only inspector.
 type SubagentEvent struct {
-	ID         string
-	Role       string
-	Provider   string
-	Model      string
-	Task       string
-	Status     SubagentStatus
-	Delta      string
-	ToolName   string
-	ToolArgs   string
-	ToolResult string
-	ToolIsErr  bool
-	Summary    string
-	Elapsed    time.Duration
-	Tokens     int
+	ID           string
+	Role         string
+	Provider     string
+	Model        string
+	Task         string
+	Status       SubagentStatus
+	Delta        string
+	ToolCallID   string
+	ToolFinished bool
+	Result       *WorkerResult
+	ToolName     string
+	ToolArgs     string
+	ToolResult   string
+	ToolIsErr    bool
+	Summary      string
+	Elapsed      time.Duration
+	Tokens       int
 }
 
 // LoopEvent is a single thing the agent loop wants the UI to show.
@@ -132,7 +135,9 @@ type LoopEvent struct {
 	// output. Front-ends use the flag to tell settlements from real turns.
 	Cancelled bool
 	// Subagent carries live worker progress on EventSubagentUpdate.
-	Subagent *SubagentEvent
+	Subagent     *SubagentEvent
+	Data         json.RawMessage
+	Verification *VerificationEvidence
 }
 
 // maxDisplayedToolOutput caps rendered tool output; the full result still
@@ -245,6 +250,18 @@ type AgentLoop struct {
 	Orchestration OrchestrationConfig
 	// isChildAgent disables mutating shared gate observers for concurrent workers.
 	isChildAgent bool
+
+	WorkerSettings         WorkerSettings
+	workerMu               sync.Mutex
+	reviewMu               sync.Mutex
+	workers                map[string]savedWorker
+	appliedPatches         map[string]string
+	runID                  string
+	recoveredSession       string
+	workerMutationRecorder tools.MutationRecorder
+	terminalResponse       string
+	terminalResponseSet    bool
+	verification           []VerificationEvidence
 }
 
 func NewAgentLoop(registry *provider.Registry, session *Session, toolReg *tools.Registry, approval *tools.ApprovalGate) *AgentLoop {
@@ -440,7 +457,7 @@ func (a *AgentLoop) executeTurn(ctx context.Context, input string) (err error) {
 	// "read-only tools this turn" grants never outlive the turn that set them.
 	// Only an EXECUTING turn resets them: a queued or cancel-on-entry call
 	// must never clear the grants of the turn that is actually running.
-	if a.Approval != nil {
+	if a.Approval != nil && !a.isChildAgent {
 		a.Approval.BeginTurn()
 		// The gate classifies danger and normalizes grant paths against the
 		// loop's workspace; install it on every turn so a --workdir change
@@ -464,6 +481,7 @@ func (a *AgentLoop) executeTurn(ctx context.Context, input string) (err error) {
 	// commands never enter), and exactly one of TurnEnd/StopFailure/Interrupt
 	// fires per finished model turn from this same funnel.
 	modelTurn := false
+	var finishRun func(error)
 
 	// The single exit funnel. Normal completion, cancellation, a loop-guard
 	// stop, a provider failure and a slash command all end here, so no path can
@@ -476,6 +494,9 @@ func (a *AgentLoop) executeTurn(ctx context.Context, input string) (err error) {
 		if a.Session != nil {
 			a.Session.FlushMessages()
 		}
+		if finishRun != nil {
+			finishRun(err)
+		}
 		m.log()
 		a.emit(LoopEvent{Kind: EventTurnEnd, Err: err, Metrics: m.snapshot()})
 		if modelTurn {
@@ -485,6 +506,17 @@ func (a *AgentLoop) executeTurn(ctx context.Context, input string) (err error) {
 
 	a.emit(LoopEvent{Kind: EventTurnStart})
 
+	if !a.isChildAgent {
+		reportRecovery := a.recoveredSession != a.Session.ID()
+		var startErr error
+		finishRun, startErr = a.startRun()
+		if startErr != nil {
+			return fmt.Errorf("could not start run journal: %w", startErr)
+		}
+		if reportRecovery {
+			a.reportRecoveredMutations(true)
+		}
+	}
 	if res := a.handleSlashCommand(ctx, input); res.Handled {
 		m.slashCommand = true
 		if res.Exit {
@@ -518,6 +550,9 @@ func IsExitRequest(err error) bool {
 }
 
 func (a *AgentLoop) handleSlashCommand(ctx context.Context, input string) CommandResult {
+	if a.isChildAgent {
+		return CommandResult{}
+	}
 	ask := a.AskApproval
 	if ask == nil {
 		ask = func(string) bool { return false }
@@ -528,6 +563,8 @@ func (a *AgentLoop) handleSlashCommand(ctx context.Context, input string) Comman
 		ContextManager: a.ContextManager,
 		WorkspaceRoot:  a.WorkspaceRoot,
 		AskApproval:    ask,
+		ReviewWorker:   a.workerCommand,
+		RecoverRun:     a.recoveryCommand,
 		Hooks:          a.Hooks,
 		Plan:           a.Plan,
 	}
@@ -560,7 +597,10 @@ func (a *AgentLoop) observeApprovals(m *turnMetrics) func() {
 		return func() {}
 	}
 	prev := a.Approval.OnDecision
+	var decisions sync.Mutex
 	a.Approval.OnDecision = func(toolName string, approved, auto bool) {
+		decisions.Lock()
+		defer decisions.Unlock()
 		m.recordDecision(toolName, approved, auto)
 		if prev != nil {
 			prev(toolName, approved, auto)
@@ -732,6 +772,7 @@ func (a *AgentLoop) streamResponseGuarded(ctx context.Context, guard *LoopGuard,
 		})
 
 		if len(toolCalls) == 0 {
+			a.terminalResponse, a.terminalResponseSet = fullResponse.String(), true
 			if s := guard.Summary(); s != "" {
 				a.emit(LoopEvent{Kind: EventNotice, Text: s})
 			}
@@ -790,130 +831,11 @@ func (a *AgentLoop) keepPartialAssistant(content string, toolCalls []provider.To
 // handleToolCallsWithVerify executes a round's calls and runs the configured
 // verify command at most once if any executed tool can mutate the workspace.
 func (a *AgentLoop) handleToolCallsWithVerify(ctx context.Context, toolCalls []provider.ToolCall, m *turnMetrics) error {
-	var mutated bool
-	restore := a.observeMutations(&mutated)
-	err := a.handleToolCalls(ctx, toolCalls, m)
-	restore()
-	if err != nil {
-		return err
-	}
-	if mutated && strings.TrimSpace(a.VerifyCommand) != "" {
+	mutated, err := a.executeToolRound(ctx, toolCalls, m)
+	if err == nil && mutated {
 		a.runAutoVerify(ctx)
 	}
-	return nil
-}
-
-// observeMutations chains onto the gate's decision hook, recording whether
-// any approved call in the round uses a tool that can modify the workspace.
-// Denied calls are not approved and therefore do not count.
-func (a *AgentLoop) observeMutations(mutated *bool) func() {
-	if a.Approval == nil || a.isChildAgent {
-		return func() {}
-	}
-	prev := a.Approval.OnDecision
-	a.Approval.OnDecision = func(toolName string, approved, auto bool) {
-		if approved && a.toolCanMutate(toolName) {
-			*mutated = true
-		}
-		if prev != nil {
-			prev(toolName, approved, auto)
-		}
-	}
-	return func() { a.Approval.OnDecision = prev }
-}
-
-// toolCanMutate reports whether a tool may modify the workspace. Built-in
-// read-only tools are excluded by name, and any tool that opts into the
-// read-only contract is excluded by interface.
-func (a *AgentLoop) toolCanMutate(toolName string) bool {
-	if readOnlyToolNames[toolName] {
-		return false
-	}
-	tool := a.ToolRegistry.Get(toolName)
-	if tool == nil {
-		return false
-	}
-	if ro, ok := tool.(interface{ ReadOnly() bool }); ok && ro.ReadOnly() {
-		return false
-	}
-	return true
-}
-
-// runAutoVerify runs the user-configured verify command once in the workspace.
-// It deliberately skips the approval gate: configuring the command is the
-// opt-in, exactly as with an auto-approved shell_exec. A failure is reported
-// to the UI and appended to history so the next provider round can see it.
-func (a *AgentLoop) runAutoVerify(ctx context.Context) {
-	if ctx.Err() != nil {
-		return
-	}
-
-	command := strings.TrimSpace(a.VerifyCommand)
-	timeout := a.VerifyTimeout
-	if timeout <= 0 {
-		timeout = DefaultVerifyTimeout
-	}
-
-	vctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-
-	var cmd *exec.Cmd
-	if runtime.GOOS == "windows" {
-		cmd = exec.CommandContext(vctx, "cmd", "/C", command)
-	} else {
-		cmd = exec.CommandContext(vctx, "sh", "-c", command)
-	}
-	if a.WorkspaceRoot != "" {
-		cmd.Dir = a.WorkspaceRoot
-	}
-
-	out := &cappedBuffer{limit: maxVerifyOutput}
-	cmd.Stdout = out
-	cmd.Stderr = out
-
-	err := cmd.Run()
-	output := strings.TrimSpace(out.String())
-	if out.truncated {
-		output += "\n… (truncated)"
-	}
-	// Match the shell_exec transcript boundary: credentials in command output
-	// never reach the model or the persisted session.
-	output, _ = tools.RedactToolOutput(output)
-
-	if err == nil {
-		a.emit(LoopEvent{Kind: EventNotice, Text: fmt.Sprintf("[auto-verify] %s passed", command)})
-		return
-	}
-
-	code := exitCode(err)
-	timedOut := errors.Is(vctx.Err(), context.DeadlineExceeded)
-	notice := fmt.Sprintf("[auto-verify] %s failed (exit %d)", command, code)
-	if timedOut {
-		notice += fmt.Sprintf(" (timed out after %s)", timeout)
-	}
-	if output != "" {
-		notice += "\n" + output
-	}
-	a.emit(LoopEvent{Kind: EventNotice, Text: notice})
-
-	message := fmt.Sprintf("[auto-verify] Command failed (exit %d): %s", code, command)
-	if timedOut {
-		message += fmt.Sprintf(" (timed out after %s)", timeout)
-	}
-	if output != "" {
-		message += "\n" + output
-	}
-	a.Session.AddMessage(provider.Message{Role: "user", Content: message})
-}
-
-// exitCode maps a failed command to an exit code, using -1 when the process
-// never produced one (start failure or signal).
-func exitCode(err error) int {
-	var exitErr *exec.ExitError
-	if errors.As(err, &exitErr) {
-		return exitErr.ExitCode()
-	}
-	return -1
+	return err
 }
 
 // cappedBuffer keeps up to limit bytes and discards the rest, so a chatty
@@ -964,6 +886,11 @@ func (a *AgentLoop) writeSyntheticToolResults(toolCalls []provider.ToolCall, rea
 }
 
 func (a *AgentLoop) handleToolCalls(ctx context.Context, toolCalls []provider.ToolCall, m *turnMetrics) error {
+	_, err := a.executeToolRound(ctx, toolCalls, m)
+	return err
+}
+
+func (a *AgentLoop) executeToolRound(ctx context.Context, toolCalls []provider.ToolCall, m *turnMetrics) (bool, error) {
 	// Phase A is sequential and in call order: announce every call and run the
 	// approval gate for it. Approval prompts therefore appear deterministically,
 	// before any tool has produced output, even when execution is concurrent.
@@ -979,7 +906,7 @@ func (a *AgentLoop) handleToolCalls(ctx context.Context, toolCalls []provider.To
 			}
 			a.finishToolCalls(ctx, entries, m)
 			a.writeSyntheticToolResults(toolCalls[i:], interruptedToolResult)
-			return ctx.Err()
+			return false, ctx.Err()
 		}
 
 		start := m.beginTool()
@@ -1044,7 +971,7 @@ func (a *AgentLoop) handleToolCalls(ctx context.Context, toolCalls []provider.To
 					}
 					a.finishToolCalls(ctx, entries, m)
 					a.writeSyntheticToolResults(toolCalls[i+1:], haltedToolResult)
-					return errTurnHalted
+					return false, errTurnHalted
 				}
 				continue
 			}
@@ -1074,15 +1001,20 @@ func (a *AgentLoop) handleToolCalls(ctx context.Context, toolCalls []provider.To
 	// read-only call, so no tool observes a half-written workspace.
 	if err := a.executeToolCalls(ctx, entries); err != nil {
 		a.finishToolCalls(ctx, entries, m)
-		return err
+		return false, err
 	}
 
 	// Phase C publishes results in call order, regardless of completion order.
 	// A post-hook halt ends the turn once every result is in the transcript.
 	if halted := a.finishToolCalls(ctx, entries, m); halted {
-		return errTurnHalted
+		return false, errTurnHalted
 	}
-	return nil
+	for _, entry := range entries {
+		if !entry.readOnly && entry.result.Executed && !entry.result.SkipVerification && !entry.result.OutcomeUnknown {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // preparedToolCall is one call from an assistant message after Phase A. The
@@ -1205,6 +1137,9 @@ func (a *AgentLoop) runPreparedCall(ctx context.Context, e *preparedToolCall) {
 	if ctx.Err() != nil {
 		e.interrupt()
 		return
+	}
+	if !e.readOnly && (a.journalStore() != nil || a.workerMutationRecorder != nil) {
+		ctx = tools.WithMutationRecorder(ctx, a.mutationRecorder())
 	}
 	e.result, e.err = e.execute(ctx)
 	e.executed = true
@@ -1331,6 +1266,7 @@ func (a *AgentLoop) finishToolCalls(ctx context.Context, entries []*preparedTool
 			ToolCallID: tc.ID,
 			Text:       display,
 			Diff:       result.Diff,
+			Data:       result.Data,
 			IsError:    result.Error != "",
 		})
 	}

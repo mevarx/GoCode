@@ -109,13 +109,20 @@ func (f *FileWriteTool) Execute(ctx context.Context, args json.RawMessage) (Resu
 
 	diff := generateUnifiedDiff(path, oldContent, a.Content)
 
+	finish, err := beginFileMutation(ctx, "file_write", path, existingData, []byte(a.Content), f.WorkspaceRoot)
+	if err != nil {
+		return Result{Error: fmt.Sprintf("cannot record file mutation: %v", err)}, nil
+	}
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return Result{Error: fmt.Sprintf("cannot create directory %s: %v", dir, err)}, nil
+		return Result{Error: fmt.Sprintf("cannot create directory %s: %v", dir, err), OutcomeUnknown: hasMutationRecorder(ctx)}, nil
 	}
 
 	if err := os.WriteFile(path, []byte(a.Content), 0o644); err != nil {
-		return Result{Error: fmt.Sprintf("cannot write file: %v", err)}, nil
+		return Result{Error: fmt.Sprintf("cannot write file: %v", err), OutcomeUnknown: hasMutationRecorder(ctx)}, nil
+	}
+	if err := finish("completed"); err != nil {
+		return Result{Error: fmt.Sprintf("outcome unknown: cannot persist the file result: %v", err), OutcomeUnknown: true}, nil
 	}
 	f.snapshots.remove(snapKey)
 

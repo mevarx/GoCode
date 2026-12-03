@@ -36,19 +36,20 @@ var (
 )
 
 var (
-	flagProvider  string
-	flagModel     string
-	flagConfig    string
-	flagTUI       bool
-	flagVerbose   bool
-	flagNew       bool
-	flagSessionID string
-	flagWorkdir   string
-	flagTail      int
-	flagFollow    bool
-	flagHeadless  bool
-	flagPolicy    string
-	flagYolo      bool
+	flagProvider    string
+	flagModel       string
+	flagConfig      string
+	flagTUI         bool
+	flagVerbose     bool
+	flagNew         bool
+	flagSessionID   string
+	flagWorkdir     string
+	flagTail        int
+	flagFollow      bool
+	flagHeadless    bool
+	flagPolicy      string
+	flagYolo        bool
+	flagOrchestrate bool
 )
 
 func main() {
@@ -68,6 +69,7 @@ func main() {
 	rootCmd.Flags().BoolVar(&flagTUI, "tui", true, "Enable rich TUI (set --tui=false for plain mode)")
 	rootCmd.Flags().BoolVar(&flagNew, "new", false, "Start a new session instead of auto-resuming")
 	rootCmd.Flags().StringVar(&flagSessionID, "session", "", "Resume a specific session by ID")
+	rootCmd.Flags().BoolVar(&flagOrchestrate, "orchestrate", false, "Enable orchestration at startup")
 	rootCmd.Flags().BoolVar(&flagHeadless, "headless", false, "Drive the agent over a JSONL protocol on stdin/stdout (no TUI)")
 	rootCmd.Flags().StringVar(&flagPolicy, "policy", "", "Approval policy JSON for headless mode: {\"auto_approve\":[...],\"deny\":[...]}")
 	rootCmd.Flags().BoolVar(&flagYolo, "yolo", false, "Yolo permission mode: skip prompts for non-dangerous calls; dangerous calls are refused (deny-list still applies)")
@@ -499,6 +501,10 @@ func runAgent(cmd *cobra.Command, args []string) error {
 	// (NonInteractive parity). The TUI path installs the same runner below.
 	loop.Hooks = hookRunner
 	loop.NonInteractive = flagHeadless
+	workers := agent.WorkerSettings{Isolated: cfg.Tools.IsolatedWorkers, SensitivePatterns: cfg.Permissions.SensitivePatterns}
+	orchestration := agent.OrchestrationConfig{Enabled: flagOrchestrate}
+	loop.WorkerSettings = workers
+	loop.SetOrchestration(orchestration)
 
 	// Headless wins over --tui: the default --tui=true must not open a TUI on a
 	// machine driven through the JSONL protocol.
@@ -520,7 +526,7 @@ func runAgent(cmd *cobra.Command, args []string) error {
 				sidebar.SessionTitle = rec.Title
 			}
 		}
-		return tui.Run(ctx, providerRegistry, sess, toolRegistry, approval, version, workspaceRoot, guardCfg, cfg.Tools.MaxContextTokens, cfg.Context.AutoCompact, cfg.Context.KeepRecentTokens, planStore, scratchpadStore, verifyCommand, verifyTimeout, motion, theme, sidebar, hookRunner)
+		return tui.Run(ctx, providerRegistry, sess, toolRegistry, approval, version, workspaceRoot, guardCfg, cfg.Tools.MaxContextTokens, cfg.Context.AutoCompact, cfg.Context.KeepRecentTokens, planStore, scratchpadStore, verifyCommand, verifyTimeout, motion, theme, sidebar, hookRunner, workers, orchestration)
 	}
 
 	return loop.Run(ctx)

@@ -47,8 +47,9 @@ type SessionSummary struct {
 
 // SessionStore handles session persistence using SQLite.
 type SessionStore struct {
-	db *sql.DB
-	mu sync.RWMutex
+	db      *sql.DB
+	mu      sync.RWMutex
+	lockDir string
 }
 
 // NewStore opens or creates a SQLite session database at dbPath.
@@ -73,6 +74,7 @@ func NewStore(dbPath string) (*SessionStore, error) {
 		PRAGMA busy_timeout = 5000;
 		PRAGMA foreign_keys = ON;
 		PRAGMA journal_mode = WAL;
+		PRAGMA synchronous = FULL;
 	`); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("failed to set sqlite pragmas: %w", err)
@@ -96,7 +98,7 @@ func NewStore(dbPath string) (*SessionStore, error) {
 		}
 	}
 
-	store := &SessionStore{db: db}
+	store := &SessionStore{db: db, lockDir: dbPath + ".run-locks"}
 	if err := store.migrate(); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("failed to run migrations: %w", err)
@@ -140,6 +142,20 @@ func (s *SessionStore) migrate() error {
 		created_at DATETIME NOT NULL,
 		FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
 	);
+
+	CREATE TABLE IF NOT EXISTS run_journal (
+		session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+		workspace TEXT NOT NULL,
+		id TEXT NOT NULL,
+		run_id TEXT NOT NULL,
+		kind TEXT NOT NULL,
+		status TEXT NOT NULL,
+		payload BLOB,
+		PRIMARY KEY (session_id, workspace, id)
+	);
+
+	CREATE UNIQUE INDEX IF NOT EXISTS idx_pending_workspace_apply
+	ON run_journal(session_id, workspace) WHERE kind = 'apply' AND status = 'pending';
 
 	CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id);
 	CREATE INDEX IF NOT EXISTS idx_sessions_updated ON sessions(updated_at DESC);
