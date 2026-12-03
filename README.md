@@ -140,11 +140,11 @@ Long sessions stay usable without manual housekeeping:
 
 ### A terminal UI that keeps up
 
-- **Framed workspace & responsive sidebar**: centered hero card with a pixel-block mascot and gradient `GOCODE` wordmark, rounded focus-aware input composer, tinted user prompt cards, and a structured right sidebar (folding into a compact HUD header below 120×30) with `model`, `telemetry`, `git`, `context`, `session`, `quota`, `plan`, and `mcp` sections.
-- **Live telemetry & system awareness**: 20fps gradient ASCII equalizer (`▁▂▃▄▅▆▇█`) during streaming, live `tok/s` generation speed, turn timer & session uptime, OS RAM usage & battery remaining (Windows and Linux), git branch & staged/modified/untracked counts, and provider rate-limit quota remaining (`x-ratelimit-*` / `anthropic-ratelimit-*`) plus cumulative session tokens.
+- **Framed workspace, Pixel Cat companion & responsive sidebar**: centered hero card with a half-block monochrome Pixel Cat mascot and gradient `GOCODE` wordmark, live state-aware companion perched cleanly above the focus-aware composer (`ready`, `thinking`, `writing`, `running`, `done`, `stumbled`), tinted user prompt cards, 1-cell aligned edges, and a structured right sidebar (folding into a compact HUD header below 120×30) with `model`, `telemetry`, `git`, `context`, `session`, `quota`, `plan`, and `mcp` sections.
+- **Live telemetry & system awareness**: 20fps gradient ASCII equalizer (`▁▂▃▄▅▆▇█`) during streaming, live `tok/s` generation speed, turn timer & session uptime, OS RAM usage & battery remaining (Windows and Linux), git branch & staged/modified/untracked counts, and provider rate-limit quota remaining (`x-ratelimit-*` / `anthropic-ratelimit-*`) plus cumulative session tokens — using crisp theme-adaptive colors and monochrome glyphs.
 - **Markdown, tool cards & diffs**: assistant text renders as markdown with syntax highlighting; tool calls render as live left-railed cards (arguments stream in as the model writes them, with scramble spinner, elapsed time, and pending/running/done/error states); diffs render as tinted two-band rows.
-- **Nine built-in themes + OLED modes**: includes `gocode-dark`, `gruvbox-dark`, `keanu`, `rose-pine`, `rose-pine-moon`, `rose-pine-dawn`, and three pure-black `#000000` OLED themes (`oled-gold`, `oled-mono`, `oled-amber`), plus user JSON themes. Use `/theme` (`Ctrl+T`) to preview live and save, or `Ctrl+E` to edit any token in-app. See [docs/themes.md](docs/themes.md).
-- **Unified modals & dimmed backdrop**: rounded `dialogFrame` dialogs with dimmed background canvas across Command Palette (`Ctrl+P` / `Ctrl+K`), Model Picker (`Ctrl+L`), Session Picker (`/sessions`), Theme Picker (`/theme`), Approval, and Quit dialogs; the permission modal defaults to Deny for dangerous calls and uses input grace so a prompt never eats your typing.
+- **Eight built-in themes + pure monochrome `OLED Mono` default**: ships with pure-black `#000000` `oled-mono` ("OLED Mono") as the default theme alongside `gruvbox-dark`, `keanu`, `rose-pine`, `rose-pine-moon`, `rose-pine-dawn`, `oled-gold`, and `oled-amber`, plus user JSON themes. Use `/theme` (`Ctrl+T`) to preview live and persist cleanly across restarts, or `Ctrl+E` to edit any token in-app. See [docs/themes.md](docs/themes.md).
+- **Unified modals, global shortcuts & dimmed backdrop**: compact status bar anchored around a global `Ctrl+/` (`F1`) **Keyboard Shortcuts** modal (available anywhere, even while streaming) alongside `dialogFrame` Command Palette (`Ctrl+P` / `Ctrl+K`), Model Picker (`Ctrl+L`), Session Picker (`/sessions`), Theme Picker (`/theme`), Approval, and Quit dialogs with dimmed background canvas; the permission modal defaults to Deny for dangerous calls and uses input grace so a prompt never eats your typing.
 - **Inline `/help`, completions & motion control**: submitting `/help` opens a scrollable command dialog directly above the composer (`↑`/`↓`, `PgUp`/`PgDn`, mouse wheel, `Enter` to run/stage); `Tab` and `@file` completion, per-workspace prompt history, and `[tui] motion = "auto" | "reduced" | "off"` honor reduced-motion preferences while keeping functional indicators visible.
 
 ### Permission modes
@@ -360,7 +360,7 @@ keep_recent_tokens = 20000  # verbatim tail automatic compaction keeps
 [tui]
 motion = "auto"             # auto | reduced | off (decorative motion)
 smooth_streaming = false    # opt-in pacing; default renders text on arrival
-active_theme = "gocode-dark"  # six built-ins + user themes; Ctrl+T to pick
+active_theme = "oled-mono"    # eight built-ins + user themes; Ctrl+T to pick
 transparent = false         # true: let the terminal background show through
 
 [tools]

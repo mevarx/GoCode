@@ -80,7 +80,7 @@ func TestMarkdownThemeInvalidation(t *testing.T) {
 	if _, err := ActivateTheme("gruvbox-dark"); err != nil {
 		t.Fatalf("activate gruvbox: %v", err)
 	}
-	defer ActivateTheme("gocode-dark")
+	defer ActivateTheme(DefaultThemeName)
 	if themeGeneration <= before {
 		t.Fatal("theme activation did not bump the generation")
 	}

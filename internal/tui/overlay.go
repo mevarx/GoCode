@@ -27,6 +27,7 @@ const (
 	overlayQuit
 	overlayTheme
 	overlayThemeEditor
+	overlayShortcuts
 )
 
 // overlayTitle names a surface for tests and diagnostics.
@@ -46,6 +47,8 @@ func (k overlayKind) String() string {
 		return "theme"
 	case overlayThemeEditor:
 		return "theme-editor"
+	case overlayShortcuts:
+		return "shortcuts"
 	}
 	return "unknown"
 }

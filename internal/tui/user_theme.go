@@ -35,9 +35,6 @@ type userThemeError struct {
 	err  error
 }
 
-func (e userThemeError) Error() string { return e.err.Error() }
-func (e userThemeError) Unwrap() error { return e.err }
-
 // userThemeSet is one pass over the themes directory: resolved themes plus the
 // failures, indexed by name for lookups.
 type userThemeSet struct {

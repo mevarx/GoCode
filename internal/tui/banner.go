@@ -7,22 +7,21 @@ import (
 	"charm.land/lipgloss/v2"
 )
 
-// renderPixelMascot draws a symmetric 11-cell geometric Claude/Codex-style
-// block cyber-bot with zero smilies.
+// renderPixelMascot draws a crisp 12x8 monochrome half-block Pixel Cat
+// (4 terminal rows high) with pointed ears, cutout eyes, titanium scarf,
+// and curled tail adapted cleanly from activeTheme.Tokens.
 func renderPixelMascot() string {
-	chassis := lipgloss.NewStyle().Foreground(col.accent)
-	visor := lipgloss.NewStyle().Foreground(col.highlight).Bold(true)
-	core := lipgloss.NewStyle().Foreground(col.success).Bold(true)
-	trim := lipgloss.NewStyle().Foreground(col.muted)
-
-	rows := []string{
-		trim.Render("    ▗") + core.Render("▄") + trim.Render("▖    "),
-		chassis.Render("  ▛▀▀▀▀▀▜  "),
-		chassis.Render(" ▐") + visor.Render(" ▪ ━ ▪ ") + chassis.Render("▌ "),
-		chassis.Render("  ▙▄▄") + core.Render("◈") + chassis.Render("▄▄▟  "),
-		trim.Render("   ▟") + chassis.Render("▀▀▀") + trim.Render("▙   "),
+	grid := []string{
+		"...PP..PP...",
+		"...PPPPPP...",
+		"..PP.PP.PP..",
+		"..PPPPPPPP..",
+		".SSSSSSSS...",
+		"SS.PPPPPP.P.",
+		"...PPPPPPP..",
+		"...PP..PP...",
 	}
-	return strings.Join(rows, "\n")
+	return renderHalfBlockSprite(grid, companionPalette())
 }
 
 // renderGoCodeBlockLogo draws a crisp 3-line geometric block-letter GOCODE wordmark

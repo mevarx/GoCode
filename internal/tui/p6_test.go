@@ -106,21 +106,19 @@ func TestKeymapCoversEveryBinding(t *testing.T) {
 	}
 }
 
-// TestHelpLineRendersFromKeymap checks the hints come from the table and that
-// the palette hint appears at full width without dropping existing hints.
+// TestHelpLineRendersFromKeymap checks the shrunk global shortcut trigger and
+// streaming interrupt hints come from the keymap table.
 func TestHelpLineRendersFromKeymap(t *testing.T) {
 	m := p6Model(nil)
 	line := stripANSI(m.renderHelpLine())
-	// the palette hint shows the canonical ctrl+p; ctrl+k stays a silent alias.
-	for _, want := range []string{"Enter send", "Shift+Enter newline", "Ctrl+P commands", "Ctrl+L models", "Esc clear", "Ctrl+C quit", "PgUp/PgDn scroll"} {
-		if !strings.Contains(line, want) {
-			t.Errorf("help line missing %q: %q", want, line)
-		}
+	if !strings.Contains(line, "Ctrl+/ shortcuts") {
+		t.Errorf("help line missing Ctrl+/ shortcuts: %q", line)
 	}
 
 	m.streaming = true
-	if got := stripANSI(m.renderHelpLine()); !strings.Contains(got, "Ctrl+C stop") {
-		t.Errorf("streaming help line missing stop hint: %q", got)
+	got := stripANSI(m.renderHelpLine())
+	if !strings.Contains(got, "Ctrl+C stop") || !strings.Contains(got, "Ctrl+/ shortcuts") {
+		t.Errorf("streaming help line missing stop + shortcuts hints: %q", got)
 	}
 	m.cancelRequested = true
 	if got := stripANSI(m.renderHelpLine()); !strings.Contains(got, "Ctrl+C again to quit") {

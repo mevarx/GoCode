@@ -16,13 +16,19 @@ import (
 // Theme names that are part of the public contract.
 const (
 	// DefaultThemeName is the built-in default theme.
-	DefaultThemeName = "gocode-dark"
+	DefaultThemeName = "oled-mono"
 	// LightThemeName is the built-in light theme. Light mode is a theme, not an
 	// adaptive colour switch: the UI never asks the terminal for its background.
 	LightThemeName = "rose-pine-dawn"
-	// defaultThemeAlias is the deprecated-but-accepted short name.
-	defaultThemeAlias = "gocode"
 )
+
+// deprecatedDefaultAliases lists legacy theme names that resolve to DefaultThemeName
+// so existing config files and user theme bases continue to load cleanly.
+var deprecatedDefaultAliases = map[string]bool{
+	"gocode":      true,
+	"gocode-dark": true,
+	"charm":       true,
+}
 
 // Overrides are theme-only roles that live outside the 40-token palette:
 // syntax and markdown pins, inline-code colours, prompt chrome and badge inks.
@@ -136,10 +142,10 @@ func init() {
 	capabilities.DarkBackground = !activeTheme.Light
 }
 
-// normalizeThemeName lower-cases a theme name and maps the deprecated alias.
+// normalizeThemeName lower-cases a theme name and maps deprecated aliases.
 func normalizeThemeName(name string) string {
 	key := strings.ToLower(strings.TrimSpace(name))
-	if key == defaultThemeAlias {
+	if deprecatedDefaultAliases[key] {
 		return DefaultThemeName
 	}
 	return key

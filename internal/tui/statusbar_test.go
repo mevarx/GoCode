@@ -10,8 +10,8 @@ import (
 	"github.com/mevarx/GoCode/internal/agent"
 )
 
-// Mascot has no textual fallback, so it's dropped last; model id absorbs squeeze.
-func TestStatusBarAlwaysShowsTheMascot(t *testing.T) {
+// Provider stays visible on narrow bars while the redundant inline face stays removed.
+func TestStatusBarShowsProviderWithoutInlineMascot(t *testing.T) {
 	// Long HF id that triggered old fallback at ordinary widths.
 	const model = "hf.co/dealignai/Ornith-1.5-9B-UNCENSORED-GGUF:Q4_K_M"
 
@@ -25,8 +25,12 @@ func TestStatusBarAlwaysShowsTheMascot(t *testing.T) {
 			}
 
 			got := stripANSI(m.renderStatusBar())
-			if !strings.Contains(got, "[") || !strings.Contains(got, "]") {
-				t.Errorf("width %d streaming=%v: mascot missing from status bar: %q",
+			if !strings.Contains(got, "ollama") {
+				t.Errorf("width %d streaming=%v: provider missing from status bar: %q",
+					w, streaming, got)
+			}
+			if strings.Contains(got, "[") || strings.Contains(got, "]") {
+				t.Errorf("width %d streaming=%v: unexpected inline bracket mascot in status bar: %q",
 					w, streaming, got)
 			}
 			if strings.Contains(got, "GoCode") {

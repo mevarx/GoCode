@@ -252,7 +252,7 @@ func isolateThemeConfig(t *testing.T) {
 
 func TestThemePickerPreviewAndRevert(t *testing.T) {
 	isolateThemeConfig(t)
-	defer ActivateTheme("gocode-dark")
+	defer ActivateTheme(DefaultThemeName)
 	m := newTestModel(nil)
 	m.width, m.height = 100, 30
 	base := activeTheme.Name
@@ -275,7 +275,7 @@ func TestThemePickerPreviewAndRevert(t *testing.T) {
 
 func TestThemePickerEnterPersists(t *testing.T) {
 	isolateThemeConfig(t)
-	defer ActivateTheme("gocode-dark")
+	defer ActivateTheme(DefaultThemeName)
 	m := newTestModel(nil)
 	m.width, m.height = 100, 30
 	m.openThemePicker()
@@ -293,7 +293,7 @@ func TestThemePickerEnterPersists(t *testing.T) {
 
 func TestThemeEditorSavesFileBeforeUI(t *testing.T) {
 	isolateThemeConfig(t)
-	defer ActivateTheme("gocode-dark")
+	defer ActivateTheme(DefaultThemeName)
 	m := newTestModel(nil)
 	m.width, m.height = 100, 30
 	m.openThemePicker()
@@ -301,16 +301,16 @@ func TestThemeEditorSavesFileBeforeUI(t *testing.T) {
 	if !m.overlays.has(overlayThemeEditor) {
 		t.Fatal("ctrl+e did not open the editor")
 	}
-	if m.editor.name != "gocode-dark-custom" {
+	if m.editor.name != "oled-mono-custom" {
 		t.Fatalf("editor name = %q", m.editor.name)
 	}
 	m.editor.input.SetValue("#ff0000")
 	m, _ = m.updateThemeEditor(tea.KeyPressMsg{Code: tea.KeyEnter})
-	path := filepath.Join(themesDir(), "gocode-dark-custom.json")
+	path := filepath.Join(themesDir(), "oled-mono-custom.json")
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("theme file not written: %v", err)
 	}
-	if activeTheme.Name != "gocode-dark-custom" {
+	if activeTheme.Name != "oled-mono-custom" {
 		t.Fatalf("saved theme not applied: %s", activeTheme.Name)
 	}
 	if hexOf(activeTheme.Tokens.Primary) != "#ff0000" {
@@ -323,7 +323,7 @@ func TestThemeEditorSavesFileBeforeUI(t *testing.T) {
 
 func TestThemeEditorEscReverts(t *testing.T) {
 	isolateThemeConfig(t)
-	defer ActivateTheme("gocode-dark")
+	defer ActivateTheme(DefaultThemeName)
 	m := newTestModel(nil)
 	m.width, m.height = 100, 30
 	m.openThemePicker()
@@ -334,7 +334,7 @@ func TestThemeEditorEscReverts(t *testing.T) {
 		t.Fatal("editor did not preview live")
 	}
 	m, _ = m.updateThemeEditor(tea.KeyPressMsg{Code: tea.KeyEsc})
-	if activeTheme.Name != "gocode-dark" {
+	if activeTheme.Name != DefaultThemeName {
 		t.Fatalf("esc did not revert preview: %s", activeTheme.Name)
 	}
 }

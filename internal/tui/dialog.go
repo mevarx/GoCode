@@ -51,13 +51,14 @@ func gradientRule(from, to color.Color, width int) string {
 func dialogFrame(title string, v dialogVariant, body string, width int) string {
 	t := activeTheme.Tokens
 	innerW := max(10, width-4)
-	titleStyle := lipgloss.NewStyle().Foreground(v.borderColor()).Bold(true).Padding(0, 1)
+	titleStyle := lipgloss.NewStyle().Foreground(v.borderColor()).Background(t.BgBase).Bold(true).Padding(0, 1)
 	rendered := titleStyle.Render(title)
-	ruleW := innerW - cellWidth(rendered) - 1
-	titleRow := rendered + " " + gradientRule(t.Primary, t.Secondary, ruleW)
+	ruleW := max(0, innerW-cellWidth(rendered)-1)
+	titleRow := truncateToWidth(rendered+" "+gradientRule(t.Primary, t.Secondary, ruleW), innerW)
 	return lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
 		BorderForeground(v.borderColor()).
+		Background(t.BgBase).
 		Padding(0, 1).
 		Width(width).
 		Render(titleRow + "\n" + body)

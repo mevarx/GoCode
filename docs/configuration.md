@@ -224,7 +224,7 @@ The per-model budget override is `[tools] max_context_tokens` (above).
 | :-- | :-- | :-- | :-- | :-- |
 | `motion` | string | `"auto"` | v0.7.5 | `auto` follows the terminal's reduced-motion signal (`GOCODE_REDUCED_MOTION` / `REDUCED_MOTION`); `reduced` stops decorative motion; `off` is the strictest. Functional indicators (spinner glyph, elapsed time) degrade to static instead of disappearing. |
 | `smooth_streaming` | bool | `false` | v0.7.5 (default flipped to `false`) | Opt-in pacing of streamed text and tool-argument previews into the transcript. The default renders on arrival; set `true` to pace bursts. Pacing also requires full motion. |
-| `active_theme` | string | `"gocode-dark"` | Unreleased | Built-in or user theme name; case-insensitive. The deprecated alias `gocode` resolves to the default. Validated at load; an unknown name logs a warning at startup and falls back to the default. `GOCODE_THEME=light|dark` overrides it. See [themes.md](themes.md). |
+| `active_theme` | string | `"oled-mono"` | Unreleased | Built-in or user theme name; case-insensitive. Deprecated aliases (`gocode-dark`, `gocode`, `charm`) resolve to `oled-mono`. Validated at load; an unknown name logs a warning at startup and falls back to the default. `GOCODE_THEME=light|dark` overrides it. See [themes.md](themes.md). |
 | `transparent` | bool | `false` | Unreleased | Skip painting the app background so the terminal's own background shows through. |
 
 ## `[hooks]`
@@ -317,7 +317,7 @@ the in-app picker (`Ctrl+T`).
 
 | Variable | Effect |
 | :-- | :-- |
-| `GOCODE_THEME` | `light` selects the `rose-pine-dawn` theme, `dark` selects `gocode-dark`, overriding `[tui] active_theme`. Any other value is ignored. Light mode is a theme — the UI never queries the terminal's background. |
+| `GOCODE_THEME` | `light` selects the `rose-pine-dawn` theme, `dark` selects `oled-mono`, overriding `[tui] active_theme`. Any other value is ignored. Light mode is a theme — the UI never queries the terminal's background. |
 | `GOCODE_REDUCED_MOTION`, `REDUCED_MOTION` | Any value except empty/`0`/`false`/`no`/`off` asks `motion = "auto"` to resolve to reduced. |
 | `NO_COLOR` | Any non-empty value disables colour; it wins over `CLICOLOR_FORCE`. |
 | `CLICOLOR_FORCE` | Any value except empty/`0` forces colour even on a pipe. |
@@ -414,7 +414,7 @@ keep_recent_tokens = 20000           # verbatim tail kept by auto-compaction
 [tui]
 motion = "auto"                      # auto | reduced | off
 smooth_streaming = false             # true opts into paced reveal
-active_theme = "gocode-dark"   # built-in or user theme (Unreleased); see themes.md
+active_theme = "oled-mono"     # built-in or user theme; see themes.md
 transparent = false                  # true: terminal background shows through (Unreleased)
 
 # Hook engine (Unreleased) — full contract in hooks.md

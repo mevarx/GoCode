@@ -79,7 +79,7 @@ func TestUserThemeDefaultsToDefaultBase(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve user theme: %v", err)
 	}
-	if got := th.Tokens.Hex("bg_base"); got != "#201f26" {
+	if got := th.Tokens.Hex("bg_base"); got != "#000000" {
 		t.Errorf("bg_base = %s, want default theme background", got)
 	}
 	if got := th.Tokens.Hex("fg_base"); got != "#abcdef" {
@@ -193,11 +193,11 @@ func TestUserThemeDiffBandsFollowRecoloredInk(t *testing.T) {
 	if got := th.Tokens.Hex("diff_insert_code_bg"); got != want {
 		t.Errorf("insert band = %s, want derived %s", got, want)
 	}
-	if got := th.Tokens.Hex("diff_insert_code_bg"); got == "#303a30" {
+	if got := th.Tokens.Hex("diff_insert_code_bg"); got == "#16161b" {
 		t.Error("band kept the base theme's fitted constant after the ink was recoloured")
 	}
 	// The delete side was untouched, so its fitted bands survive.
-	if got := th.Tokens.Hex("diff_delete_code_bg"); got != "#3a3030" {
+	if got := th.Tokens.Hex("diff_delete_code_bg"); got != "#1c1c22" {
 		t.Errorf("delete band = %s, want the base theme's fitted value", got)
 	}
 }
@@ -210,7 +210,7 @@ func TestUserThemeUnrelatedOverrideKeepsFittedBands(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
-	if got := th.Tokens.Hex("diff_insert_code_bg"); got != "#303a30" {
+	if got := th.Tokens.Hex("diff_insert_code_bg"); got != "#16161b" {
 		t.Errorf("insert band = %s, want the fitted constant", got)
 	}
 }

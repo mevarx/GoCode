@@ -569,9 +569,11 @@ coalescing, motion gate, approval-priority overlays and steering.
 ### Themes
 
 Every colour derives from the active theme's semantic tokens — 40 roles plus a
-16-slot ANSI remap. Six built-ins ship (`gocode-dark` default,
-`gruvbox-dark`, `keanu`, `rose-pine`, `rose-pine-moon`, `rose-pine-dawn` light);
-user themes are JSON override documents in the config `themes/` dir.
+16-slot ANSI remap. Eight built-ins ship (`oled-mono` pure-black OLED default,
+`gruvbox-dark`, `keanu`, `rose-pine`, `rose-pine-moon`, `oled-gold`,
+`oled-amber`, and `rose-pine-dawn` light); deprecated legacy names
+(`gocode-dark`, `gocode`, `charm`) resolve to `oled-mono`; user themes are
+JSON override documents in the config `themes/` dir.
 `styles.go`'s `rebuildStyles()` is the one place styles are constructed; a
 switch bumps `themeGeneration`, invalidating every cached markdown render.
 Light mode is a theme — the UI never queries the terminal's background. Full

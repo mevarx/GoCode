@@ -105,17 +105,3 @@ type PermissionModeChanged struct {
 	Mode     string `json:"mode"`
 	Previous string `json:"previous,omitempty"`
 }
-
-// PublishPermissionModeChanged publishes a mode switch. Must-deliver and
-// unkeyed: observers must see every transition. Nil-safe for incremental
-// wiring.
-func PublishPermissionModeChanged(ctx context.Context, b *Broker[PermissionModeChanged], change PermissionModeChanged) {
-	if b == nil {
-		return
-	}
-	b.PublishMustDeliver(ctx, Event[PermissionModeChanged]{
-		Type:        TypePermissionModeChanged,
-		Payload:     change,
-		MustDeliver: true,
-	})
-}

@@ -189,6 +189,7 @@ type Model struct {
 	lastApprovalClose time.Time
 	lastApprovalID    string
 	quitFocus         int
+	shortcutsOffset   int
 	diffSplit         bool
 	diffFullscreen    bool
 	readOnlyTurn      bool
@@ -242,7 +243,8 @@ type Model struct {
 	transparent bool
 	// themeName is the active theme, kept on the model so a switch can report
 	// its current selection without re-reading package state.
-	themeName string
+	themeName  string
+	configPath string
 	// revealShown is how many bytes of streamBuf the transcript displays while
 	// streamed text is paced; the rest is revealed one tick at a time.
 	revealShown int
@@ -263,19 +265,16 @@ type Model struct {
 
 func promptTextareaStyles() textarea.Styles {
 	t := activeTheme.Tokens
-	bg := lipgloss.NewStyle().Background(t.BgLessVisible)
 	state := textarea.StyleState{
-		Base:        bg,
-		Text:        lipgloss.NewStyle().Foreground(t.FgBase).Background(t.BgLessVisible),
-		CursorLine:  lipgloss.NewStyle().Foreground(t.FgBase).Background(t.BgLessVisible),
-		EndOfBuffer: lipgloss.NewStyle().Foreground(t.FgMostSubtle).Background(t.BgLessVisible),
-		Placeholder: lipgloss.NewStyle().Foreground(t.FgSubtle).Background(t.BgLessVisible),
-		Prompt:      bg,
-		Selection:   lipgloss.NewStyle().Background(t.BgMostVisible),
+		Text:        lipgloss.NewStyle().Foreground(t.FgBase),
+		CursorLine:  lipgloss.NewStyle().Foreground(t.FgBase),
+		EndOfBuffer: lipgloss.NewStyle().Foreground(t.FgMostSubtle),
+		Placeholder: lipgloss.NewStyle().Foreground(t.FgSubtle),
+		Selection:   lipgloss.NewStyle().Background(t.BgLessVisible),
 	}
 	blurred := state
-	blurred.Text = lipgloss.NewStyle().Foreground(t.FgSubtle).Background(t.BgLessVisible)
-	blurred.CursorLine = lipgloss.NewStyle().Foreground(t.FgSubtle).Background(t.BgLessVisible)
+	blurred.Text = lipgloss.NewStyle().Foreground(t.FgSubtle)
+	blurred.CursorLine = lipgloss.NewStyle().Foreground(t.FgSubtle)
 	return textarea.Styles{
 		Focused: state, Blurred: blurred,
 		Cursor: textarea.CursorStyle{Color: t.Primary, Shape: tea.CursorBlock, Blink: true},
@@ -676,6 +675,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			case overlaySession:
 				m.sessionPicker, cmd = m.sessionPicker.Update(msg)
+			case overlayTheme:
+				m.themePicker, cmd = m.themePicker.Update(msg)
+				m.previewThemeSelection()
 			}
 			cmds = append(cmds, cmd)
 		}
@@ -872,7 +874,7 @@ func (m *Model) submitPrompt() tea.Cmd {
 		if err := m.ApplyTheme(name); err != nil {
 			return m.showToast(toastError, err.Error())
 		}
-		if err := persistActiveTheme(name); err != nil {
+		if err := m.persistActiveTheme(name); err != nil {
 			return m.showToast(toastWarning, "Theme applied ("+name+"), save failed: "+err.Error())
 		}
 		return m.showToast(toastSuccess, "Theme: "+name)
@@ -1100,15 +1102,16 @@ func (m Model) render() string {
 		chatW := max(1, g.chatWidth)
 		chat = lipgloss.NewStyle().Width(chatW).Render(chat)
 		paneH := max(1, lipgloss.Height(chat))
-		sidebar := m.renderSidebar(g.sidebarWidth-1, paneH)
+		sidebarW := max(1, (m.width-2)-chatW-3)
+		sidebar := m.renderSidebar(sidebarW, paneH)
 		divStyle := sidebarDividerStyle
 		if m.focus == focusSidebar {
 			divStyle = sidebarDividerFocusStyle
 		}
 		divLines := make([]string, paneH)
-		glyph := divStyle.Render("│")
+		glyph := " " + divStyle.Render("│") + " "
 		for i := range divLines {
-			divLines[i] = glyph + " "
+			divLines[i] = glyph
 		}
 		divider := strings.Join(divLines, "\n")
 		chat = lipgloss.JoinHorizontal(lipgloss.Top, chat, divider, sidebar)
@@ -1140,6 +1143,8 @@ func (m Model) render() string {
 			return placeModal(base, m.renderThemePicker(), m.width, m.height)
 		case overlayThemeEditor:
 			return placeModal(base, m.renderThemeEditor(), m.width, m.height)
+		case overlayShortcuts:
+			return placeModal(base, m.renderShortcutsDialog(), m.width, m.height)
 		}
 	}
 	return base
@@ -1154,9 +1159,7 @@ func (m *Model) renderStatusBar() string {
 	// spinner and the shimmer band can never disagree about the frame.
 	now := msgNow()
 
-	// Mascot has no textual fallback, so it's dropped last; model id truncates first.
-	head := m.mascot.inline(now, mascotBarStyles) +
-		statusSeparator + statusProviderStyle.Render(m.providerName)
+	head := statusProviderStyle.Render(m.providerName)
 	if m.readOnlyTurn {
 		head = badge("READONLY", activeTheme.Tokens.Info) + " " + head
 	}
@@ -1174,8 +1177,9 @@ func (m *Model) renderStatusBar() string {
 	}
 
 	hint := m.renderHelpLine()
-	// Keep the first shortcuts (or completion) readable beside long model IDs.
-	hintRoom := min(32, cellWidth(hint)+2)
+	// Keep the global shortcut hint (or completion) untruncated beside long model IDs,
+	// accounting for statusModelStyle padding and inter-segment spacing.
+	hintRoom := min(36, cellWidth(hint)+6)
 	fixed := cellWidth(head) + cellWidth(suffix) + cellWidth(statusSeparator)
 	if contentWidth-fixed-minModelWidth < hintRoom {
 		hintRoom = 0 // on narrow terminals, provider/working state win
@@ -1301,24 +1305,23 @@ func (m *Model) renderInputArea() string {
 	if badge {
 		promptStyle = promptBadgeStyle
 	}
-	contPrefix := lipgloss.NewStyle().Background(activeTheme.Tokens.BgLessVisible).Render(strings.Repeat(" ", cellWidth(prompt)))
+	contPrefix := strings.Repeat(" ", cellWidth(prompt))
 	styledPrompt := promptStyle.Render(prompt)
 
+	innerW := max(1, m.chatContentWidth()-4)
 	lines := strings.Split(strings.TrimRight(m.textarea.View(), "\n"), "\n")
 	for i, line := range lines {
+		var row string
 		if i == 0 {
-			lines[i] = styledPrompt + line
+			row = styledPrompt + line
 		} else {
-			lines[i] = contPrefix + line
+			row = contPrefix + line
 		}
+		lines[i] = truncateToWidth(row, innerW)
 	}
 
 	if focused && !m.streaming && m.height >= 18 && m.chatContentWidth() >= 48 && strings.TrimSpace(m.textarea.Value()) == "" {
-		innerW := max(1, m.chatContentWidth()-4)
 		hint := truncateToWidth("    @ file · / commands · Enter send · Shift+Enter newline", innerW)
-		if pad := innerW - lipgloss.Width(hint); pad > 0 {
-			hint += strings.Repeat(" ", pad)
-		}
 		lines = append(lines, composerHintStyle.Render(hint))
 	}
 
@@ -1336,9 +1339,11 @@ func (m *Model) renderInputArea() string {
 // yields the popup's rows automatically.
 func (m *Model) renderInputAreaWithPopup() string {
 	area := m.renderInputArea()
+	popupRendered := false
 	if m.helpPopup.open {
 		if popup := m.renderHelpPopup(); popup != "" {
 			area = lipgloss.JoinVertical(lipgloss.Left, popup, area)
+			popupRendered = true
 		}
 	}
 	if m.fileComp.open {
@@ -1356,6 +1361,12 @@ func (m *Model) renderInputAreaWithPopup() string {
 				Padding(0, 1).
 				Render(header + "\n" + popup)
 			area = lipgloss.JoinVertical(lipgloss.Left, framed, area)
+			popupRendered = true
+		}
+	}
+	if !popupRendered {
+		if comp := m.renderCompanionStage(m.chatContentWidth()); comp != "" {
+			area = lipgloss.JoinVertical(lipgloss.Left, comp, area)
 		}
 	}
 	return area
@@ -1433,32 +1444,20 @@ func (m *Model) reflow() {
 	}
 }
 
-// Shows only keys that work now; mid-turn that's just interrupt. The hint
-// text is rendered from the keymap table, so it cannot drift from dispatch.
+// Shows the single global shortcuts trigger (Ctrl+/ shortcuts) so the footer
+// stays clean and clutter-free; while streaming it also surfaces interrupt.
 func (m *Model) renderHelpLine() string {
 	if m.completionHint != "" {
 		return inputHintStyle.Render(m.completionHint)
 	}
 
-	var text string
-	switch {
-	case m.streaming:
-		text = helpFor(actCancelOrQuit, actScrollPageUp)
+	if m.streaming {
 		if m.cancelRequested {
-			text = "Ctrl+C again to quit"
+			return inputHintStyle.Render("Ctrl+C again to quit · " + helpFor(actShortcutsOpen))
 		}
-	case m.focus == focusMain:
-		text = helpFor(actChatLineDown, actChatItemNext, actChatExpand, actChatCopy, actFocusEditor, actQuit)
-	case m.focus == focusSidebar:
-		text = helpFor(actSidebarDown, actFocusMain, actFocusEditor, actQuit)
-	case m.width < 48:
-		text = helpFor(actSubmit, actClearInput, actQuit)
-	case m.width < 72:
-		text = helpFor(actScrollPageUp, actComplete, actSubmit, actNewline, actClearInput, actQuit)
-	default:
-		text = helpFor(actScrollPageUp, actComplete, actSubmit, actNewline, actPaletteOpen, actOpenPicker, actClearInput, actQuit)
+		return inputHintStyle.Render(helpFor(actCancelOrQuit, actShortcutsOpen))
 	}
-	return inputHintStyle.Render(text)
+	return inputHintStyle.Render(helpFor(actShortcutsOpen))
 }
 
 func workspaceShortName(root string) string {

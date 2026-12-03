@@ -227,12 +227,12 @@ func (m *Model) sidebarLines(innerWidth int) []string {
 	sections = append(sections, m.renderSidebarASCIIWave(innerWidth, now))
 	var speedParts []string
 	if tps, ok := m.currentTokPerSec(now); ok {
-		speedParts = append(speedParts, fmt.Sprintf("⚡ %.1f tok/s", tps))
+		speedParts = append(speedParts, fmt.Sprintf("%.1f tok/s", tps))
 	}
 	if m.streaming && !m.turnStarted.IsZero() {
-		speedParts = append(speedParts, "⏱ "+formatTurnElapsed(now.Sub(m.turnStarted)))
+		speedParts = append(speedParts, "◷ "+formatTurnElapsed(now.Sub(m.turnStarted)))
 	} else if m.lastTurn.Elapsed > 0 {
-		speedParts = append(speedParts, "⏱ "+formatTurnElapsed(m.lastTurn.Elapsed))
+		speedParts = append(speedParts, "◷ "+formatTurnElapsed(m.lastTurn.Elapsed))
 	}
 	if !m.sessionStarted.IsZero() {
 		speedParts = append(speedParts, "up "+formatTurnElapsed(now.Sub(m.sessionStarted)))
@@ -354,7 +354,7 @@ func (m *Model) renderSystemRow() string {
 	bg := t.BgLeastVisible
 	var parts []string
 	if m.sysStatus.hasRAM {
-		ramColor := t.Success
+		ramColor := t.FgSubtle
 		switch {
 		case m.sysStatus.ramPercent >= 90:
 			ramColor = t.Destructive
@@ -370,7 +370,7 @@ func (m *Model) renderSystemRow() string {
 		parts = append(parts, lipgloss.NewStyle().Foreground(ramColor).Background(bg).Render(label))
 	}
 	if m.sysStatus.hasBattery {
-		batColor := t.Success
+		batColor := t.FgSubtle
 		switch {
 		case m.sysStatus.batPercent <= 15:
 			batColor = t.Destructive
@@ -379,7 +379,7 @@ func (m *Model) renderSystemRow() string {
 		}
 		bolt := ""
 		if m.sysStatus.batCharging {
-			bolt = "⚡"
+			bolt = "+"
 		}
 		parts = append(parts, lipgloss.NewStyle().Foreground(batColor).Background(bg).Render(fmt.Sprintf("bat %d%%%s", m.sysStatus.batPercent, bolt)))
 	}
@@ -392,7 +392,7 @@ func (m *Model) renderSystemRow() string {
 func (m *Model) renderGitRow() string {
 	t := activeTheme.Tokens
 	bg := t.BgLeastVisible
-	branch := lipgloss.NewStyle().Foreground(t.Secondary).Background(bg).Bold(true).Render("⎇ " + m.sysStatus.gitBranch)
+	branch := lipgloss.NewStyle().Foreground(t.Primary).Background(bg).Bold(true).Render("⎇ " + m.sysStatus.gitBranch)
 	var changes []string
 	if m.sysStatus.gitStaged > 0 {
 		changes = append(changes, lipgloss.NewStyle().Foreground(t.Success).Background(bg).Render(fmt.Sprintf("+%d", m.sysStatus.gitStaged)))
@@ -404,7 +404,7 @@ func (m *Model) renderGitRow() string {
 		changes = append(changes, lipgloss.NewStyle().Foreground(t.FgMoreSubtle).Background(bg).Render(fmt.Sprintf("?%d", m.sysStatus.gitUntracked)))
 	}
 	if len(changes) == 0 {
-		return branch + sidebarMutedStyle.Render(" · ") + lipgloss.NewStyle().Foreground(t.Success).Background(bg).Render("clean")
+		return branch + sidebarMutedStyle.Render(" · ") + lipgloss.NewStyle().Foreground(t.FgSubtle).Background(bg).Render("clean")
 	}
 	return branch + sidebarMutedStyle.Render(" ") + strings.Join(changes, sidebarMutedStyle.Render(" "))
 }
@@ -415,8 +415,13 @@ func (m *Model) renderSidebar(width, height int) string {
 	}
 	innerW := max(1, width-2)
 	lines := m.sidebarLines(innerW)
+	bgFill := lipgloss.NewStyle().Background(activeTheme.Tokens.BgLeastVisible)
 	for i := range lines {
-		lines[i] = truncateToWidth(lines[i], innerW)
+		ln := truncateToWidth(lines[i], innerW)
+		if pad := innerW - lipgloss.Width(ln); pad > 0 {
+			ln += bgFill.Render(strings.Repeat(" ", pad))
+		}
+		lines[i] = ln
 	}
 	off := min(m.sidebarOffset, max(0, len(lines)-height))
 	if off > 0 {
@@ -425,8 +430,9 @@ func (m *Model) renderSidebar(width, height int) string {
 	if len(lines) > height {
 		lines = lines[:height]
 	}
+	blank := bgFill.Render(strings.Repeat(" ", innerW))
 	for len(lines) < height {
-		lines = append(lines, "")
+		lines = append(lines, blank)
 	}
 	return sidebarPanelStyle.Width(width).Height(height).Render(strings.Join(lines, "\n"))
 }
@@ -438,7 +444,8 @@ func (m *Model) sidebarMaxOffset() int {
 		return 0
 	}
 	height := max(1, m.height-3)
-	innerW := max(1, g.sidebarWidth-3)
+	sidebarW := max(1, (m.width-2)-g.chatWidth-3)
+	innerW := max(1, sidebarW-2)
 	return max(0, len(m.sidebarLines(innerW))-height)
 }
 
@@ -455,7 +462,7 @@ func (m *Model) renderCompactHeader(width int) string {
 		parts = append(parts, truncateToWidth(m.modelName, 24))
 	}
 	if tps, ok := m.currentTokPerSec(now); ok && width >= 64 {
-		parts = append(parts, fmt.Sprintf("⚡ %.1f tok/s", tps))
+		parts = append(parts, fmt.Sprintf("%.1f tok/s", tps))
 	}
 	if pct, ok := m.lastTurn.ContextPercent(); ok {
 		parts = append(parts, "ctx "+formatTokenCount(int(pct))+"%")

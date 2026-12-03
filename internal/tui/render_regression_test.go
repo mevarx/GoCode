@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/mevarx/GoCode/internal/config"
 	"github.com/mevarx/GoCode/internal/provider"
 	"github.com/mevarx/GoCode/internal/tools"
 )
@@ -41,7 +42,7 @@ func TestHorizontalTranscriptScrollUsesStyledCells(t *testing.T) {
 func TestRenderedFooterShowsTranscriptKeysAndCompletion(t *testing.T) {
 	m := drive(newTestModel(nil), tea.WindowSizeMsg{Width: 140, Height: 40})
 	m.workspaceRoot = "workspace"
-	for _, want := range []string{"PgUp/PgDn scroll", "Tab chat", "workspace"} {
+	for _, want := range []string{"Ctrl+/ shortcuts", "workspace"} {
 		if !strings.Contains(stripANSI(m.View().Content), want) {
 			t.Errorf("rendered frame hides %q", want)
 		}
@@ -170,6 +171,7 @@ func TestModalOverlaysUseUnifiedDialogFrame(t *testing.T) {
 		{overlayPalette, "Command Palette"},
 		{overlayPicker, "Select Model"},
 		{overlaySession, "Sessions"},
+		{overlayShortcuts, "Keyboard Shortcuts"},
 	} {
 		m := drive(newTestModel(nil), tea.WindowSizeMsg{Width: 100, Height: 30})
 		m.overlays.push(tc.kind)
@@ -407,9 +409,122 @@ func TestSidebarShowsSystemGitAndQuota(t *testing.T) {
 		LimitRequests:     30,
 	}
 	out := stripANSI(m.renderSidebar(31, 44))
-	for _, want := range []string{"ram 8.0/16G", "bat 78%⚡", "git", "⎇ main", "+2 ~3 ?1", "quota", "45.0k/60.0k", "18/30 req left", "used ↑1.2k ↓350"} {
+	for _, want := range []string{"ram 8.0/16G", "bat 78%+", "git", "⎇ main", "+2 ~3 ?1", "quota", "45.0k/60.0k", "18/30 req left", "used ↑1.2k ↓350"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("sidebar missing %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestThemePersistsAcrossPickerFilterAndRestart(t *testing.T) {
+	restoreTheme(t)
+	cfgDir := t.TempDir()
+	t.Setenv("APPDATA", cfgDir)
+	t.Setenv("XDG_CONFIG_HOME", cfgDir)
+
+	m := drive(newTestModel(nil), tea.WindowSizeMsg{Width: 120, Height: 32})
+	m.openThemePicker()
+	for i, item := range m.themeItems {
+		if ti, ok := item.(themeItem); ok && ti.name == "oled-gold" {
+			m.themePicker.Select(i)
+			break
+		}
+	}
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if m.overlays.has(overlayTheme) {
+		t.Fatal("theme picker did not close on Enter")
+	}
+	if activeTheme.Name != "oled-gold" {
+		t.Fatalf("active theme = %q, want oled-gold", activeTheme.Name)
+	}
+
+	reloaded, err := config.Load()
+	if err != nil {
+		t.Fatalf("config.Load failed: %v", err)
+	}
+	if reloaded.TUI.ActiveTheme != "oled-gold" {
+		t.Fatalf("persisted active_theme = %q, want oled-gold", reloaded.TUI.ActiveTheme)
+	}
+	if applied := ApplyThemeSettings(reloaded.TUI.ActiveTheme); applied.Name != "oled-gold" {
+		t.Fatalf("restarted ApplyThemeSettings = %q, want oled-gold", applied.Name)
+	}
+}
+
+func TestCompanionStageRendersDistinctAnimationsPerState(t *testing.T) {
+	restoreTheme(t)
+	m := drive(newTestModel(nil), tea.WindowSizeMsg{Width: 120, Height: 34})
+	w := m.chatContentWidth()
+
+	idle := stripANSI(m.renderCompanionStage(w))
+	if !strings.Contains(idle, "ready") {
+		t.Fatalf("idle companion stage missing ready: %q", idle)
+	}
+
+	m.streaming = true
+	m.turnStarted = msgNow().Add(-time.Second)
+	m.mascot.setState(mascotThinking, msgNow())
+	thinking := stripANSI(m.renderCompanionStage(w))
+	if !strings.Contains(thinking, "thinking") {
+		t.Fatalf("thinking companion stage missing thinking: %q", thinking)
+	}
+
+	m.mascot.setState(mascotWorking, msgNow())
+	m.streamChars = 200
+	working := stripANSI(m.renderCompanionStage(w))
+	if !strings.Contains(working, "writing") {
+		t.Fatalf("working companion stage missing writing: %q", working)
+	}
+
+	m = drive(m, agentToolStartMsg{name: "file_read", toolCallID: "t1", args: `{}`})
+	toolActive := stripANSI(m.renderCompanionStage(w))
+	if !strings.Contains(toolActive, "running") || !strings.Contains(toolActive, "file_read") {
+		t.Fatalf("tool companion stage missing running + tool name: %q", toolActive)
+	}
+
+	m.streaming = false
+	m.pendingTools = make(map[string]*toolCard)
+	m.mascot.setState(mascotSuccess, msgNow())
+	done := stripANSI(m.renderCompanionStage(w))
+	if !strings.Contains(done, "done") {
+		t.Fatalf("done companion stage missing done: %q", done)
+	}
+
+	m.mascot.setState(mascotError, msgNow())
+	errStage := stripANSI(m.renderCompanionStage(w))
+	if !strings.Contains(errStage, "stumbled") {
+		t.Fatalf("error companion stage missing stumbled: %q", errStage)
+	}
+
+	for _, stage := range []string{idle, thinking, working, toolActive, done, errStage} {
+		lines := strings.Split(stage, "\n")
+		if len(lines) != 2 {
+			t.Errorf("companion stage lines = %d, want compact 2 rows: %q", len(lines), stage)
+		}
+		for i, line := range lines {
+			if lw := lipgloss.Width(line); lw > w {
+				t.Errorf("companion stage line %d width %d > %d: %q", i, lw, w, line)
+			}
+			if strings.ContainsAny(line, "︶︵︷") {
+				t.Errorf("companion stage contains smiley glyph: %q", line)
+			}
+		}
+	}
+}
+
+func TestWideLayoutEdgesAlignFlushWithStatusBar(t *testing.T) {
+	restoreTheme(t)
+	for _, sz := range []struct{ w, h int }{{120, 30}, {140, 40}, {160, 44}} {
+		m := drive(newTestModel(nil), tea.WindowSizeMsg{Width: sz.w, Height: sz.h})
+		m.workspaceRoot = "GoCode"
+		lines := strings.Split(stripANSI(m.View().Content), "\n")
+		if len(lines) != sz.h {
+			t.Fatalf("%dx%d: rendered height = %d, want %d", sz.w, sz.h, len(lines), sz.h)
+		}
+		// Line 1 is the top row of chat + divider + sidebar; line len-2 is the status bar.
+		topW := lipgloss.Width(lines[1])
+		statusW := lipgloss.Width(lines[len(lines)-2])
+		if topW != statusW {
+			t.Errorf("%dx%d: top row width %d != status bar width %d", sz.w, sz.h, topW, statusW)
 		}
 	}
 }
@@ -425,7 +540,35 @@ func TestLongModelNamesDoNotDisplaceScrollHelp(t *testing.T) {
 	m := drive(newTestModel(nil), tea.WindowSizeMsg{Width: 100, Height: 30})
 	m.modelName = "hf.co/" + strings.Repeat("long-model-name-", 14)
 	m.workspaceRoot = "workspace"
-	if !strings.Contains(stripANSI(m.View().Content), "PgUp/PgDn scroll · Tab chat") {
-		t.Fatal("the model id crowded out the scroll and chat shortcuts")
+	if !strings.Contains(stripANSI(m.View().Content), "Ctrl+/ shortcuts") {
+		t.Fatal("the model id crowded out the global shortcuts hint")
+	}
+}
+
+func TestGlobalShortcutsDialogWorksWhileStreaming(t *testing.T) {
+	restoreTheme(t)
+	m := drive(newTestModel(nil), tea.WindowSizeMsg{Width: 120, Height: 34})
+	m.streaming = true
+
+	m = pressKey(m, tea.KeyPressMsg{Code: '/', Mod: tea.ModCtrl})
+	if !m.overlays.has(overlayShortcuts) {
+		t.Fatal("ctrl+/ did not open shortcuts modal while streaming")
+	}
+	if !m.streaming {
+		t.Fatal("opening shortcuts interrupted active stream")
+	}
+	out := stripANSI(m.View().Content)
+	for _, want := range []string{"Keyboard Shortcuts", "Ctrl+P", "Ctrl+L", "Ctrl+T", "Shift+Enter", "PgUp"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("shortcuts modal missing %q", want)
+		}
+	}
+
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyF1})
+	if m.overlays.has(overlayShortcuts) {
+		t.Fatal("second shortcut press (F1) did not toggle modal closed")
+	}
+	if !m.streaming {
+		t.Fatal("closing shortcuts interrupted active stream")
 	}
 }

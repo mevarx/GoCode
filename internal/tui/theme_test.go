@@ -1,77 +1,77 @@
 package tui
 
 import (
+	"strconv"
 	"testing"
 )
 
-// defaultTokenTable is the fully resolved gocode-dark palette: the
-// contract every renderer and every derived style is judged against. Values
-// come from the token table.
+// defaultTokenTable is the fully resolved oled-mono palette: the
+// contract every renderer and every derived style is judged against.
 var defaultTokenTable = map[string]string{
-	"primary":   "#6b50ff",
-	"secondary": "#ff60ff",
-	"accent":    "#68ffd6",
-	"keyword":   "#ff84ff",
+	"primary":   "#ffffff",
+	"secondary": "#a1a1aa",
+	"accent":    "#e4e4e7",
+	"keyword":   "#d4d4d8",
 
-	"fg_base":        "#ecebf0",
-	"fg_subtle":      "#bfbcc8",
-	"fg_more_subtle": "#858392",
-	"fg_most_subtle": "#605f6b",
+	"fg_base":        "#f4f4f6",
+	"fg_subtle":      "#c8c8d0",
+	"fg_more_subtle": "#7c7c88",
+	"fg_most_subtle": "#4a4a54",
 
-	"bg_base":          "#201f26",
-	"bg_most_visible":  "#4d4c57",
-	"bg_less_visible":  "#3a3943",
-	"bg_least_visible": "#2d2c36",
+	"bg_base":          "#000000",
+	"bg_most_visible":  "#1e1e24",
+	"bg_less_visible":  "#121216",
+	"bg_least_visible": "#08080a",
 
-	"on_primary": "#fffaf1",
-	"separator":  "#3a3943",
+	"on_primary": "#000000",
+	"separator":  "#27272e",
 
-	"destructive":         "#ff577d",
-	"destructive_subtle":  "#ff7f90",
-	"error":               "#eb4268",
-	"warning":             "#f5ef34",
-	"warning_subtle":      "#e8fe96",
-	"attention":           "#ff985a",
-	"busy":                "#e8ff27",
-	"info":                "#00a4ff",
-	"info_more_subtle":    "#4fbefe",
-	"info_most_subtle":    "#007ab8",
-	"success":             "#00ffb2",
-	"success_more_subtle": "#68ffd6",
-	"success_most_subtle": "#12c78f",
+	"destructive":         "#d4d4d8",
+	"destructive_subtle":  "#a1a1aa",
+	"error":               "#e4e4e7",
+	"warning":             "#c8c8d0",
+	"warning_subtle":      "#a1a1aa",
+	"attention":           "#b4b4be",
+	"busy":                "#ffffff",
+	"info":                "#d4d4d8",
+	"info_more_subtle":    "#a1a1aa",
+	"info_most_subtle":    "#71717a",
+	"success":             "#ffffff",
+	"success_more_subtle": "#d4d4d8",
+	"success_most_subtle": "#8e8e98",
 
-	"diff_insert_fg":        "#629657",
-	"diff_insert_code_bg":   "#303a30",
-	"diff_insert_gutter_bg": "#293229",
-	"diff_delete_fg":        "#a45c59",
-	"diff_delete_code_bg":   "#3a3030",
-	"diff_delete_gutter_bg": "#332929",
+	"diff_insert_fg":        "#f4f4f6",
+	"diff_insert_code_bg":   "#16161b",
+	"diff_insert_gutter_bg": "#101014",
+	"diff_delete_fg":        "#9a9aa6",
+	"diff_delete_code_bg":   "#1c1c22",
+	"diff_delete_gutter_bg": "#141418",
 
-	"yolo":             "#e8fe96",
-	"plan":             "#6b50ff",
-	"plan_more_subtle": "#8b75ff",
+	"yolo":             "#e4e4e7",
+	"plan":             "#ffffff",
+	"plan_more_subtle": "#7c7c88",
 
-	"button":          "#ff60ff",
-	"button_subtle":   "#3a3943",
-	"button_inactive": "#4d4c57",
-	"button_hovered":  "#605f6b",
+	"button":          "#ffffff",
+	"button_subtle":   "#121216",
+	"button_inactive": "#1e1e24",
+	"button_hovered":  "#2c2c34",
 
-	"ansi_black":          "#2d2c36",
-	"ansi_red":            "#ff577d",
-	"ansi_green":          "#12c78f",
-	"ansi_yellow":         "#f5ef34",
-	"ansi_blue":           "#6b50ff",
-	"ansi_magenta":        "#ff60ff",
-	"ansi_cyan":           "#00a4ff",
-	"ansi_white":          "#bfbcc8",
-	"ansi_bright_black":   "#4d4c57",
-	"ansi_bright_red":     "#ff6daa",
-	"ansi_bright_green":   "#00ffb2",
-	"ansi_bright_yellow":  "#e8fe96",
-	"ansi_bright_blue":    "#7272ff",
-	"ansi_bright_magenta": "#ff84ff",
-	"ansi_bright_cyan":    "#4fbefe",
-	"ansi_bright_white":   "#f7f6fb",
+	"ansi_black":          "#000000",
+	"ansi_red":            "#c8c8d0",
+	"ansi_green":          "#e4e4e7",
+	"ansi_yellow":         "#d4d4d8",
+	"ansi_blue":           "#a1a1aa",
+	"ansi_magenta":        "#c8c8d0",
+	"ansi_cyan":           "#e4e4e7",
+	"ansi_white":          "#d4d4d8",
+	"ansi_bright_black":   "#52525b",
+	"ansi_bright_red":     "#e4e4e7",
+	"ansi_bright_green":   "#ffffff",
+	"ansi_bright_yellow":  "#f4f4f6",
+	"ansi_bright_blue":    "#d4d4d8",
+	"ansi_bright_magenta": "#f4f4f6",
+	"ansi_bright_cyan":    "#ffffff",
+	"ansi_bright_white":   "#ffffff",
 }
 
 func TestTokenVocabularyHasFortyRolesAndSixteenANSISlots(t *testing.T) {
@@ -139,26 +139,26 @@ func TestDefaultThemeOverridesResolvePaletteNames(t *testing.T) {
 		"syntax string":       hexOf(th.Overrides.Syntax.LiteralString),
 	}
 	want := map[string]string{
-		"inline code ink":     "#ff577d", // destructive
-		"inline code fill":    "#3a3943", // bg_less_visible
-		"link":                "#10b1ae", // Zinc
-		"image":               "#ff79d0", // Cheeky
-		"subdued icon":        "#c259ff", // Violet
-		"prompt badge ink":    "#f7f6fb", // Salt
-		"prompt badge fill":   "#8b75ff", // Hazy
-		"prompt dots":         "#8b75ff", // Hazy
-		"prompt dots blur":    "#7b62ff", // Larple
-		"shell border":        "#6b50ff", // Charple
-		"shell border blur":   "#4d4c57", // Iron
-		"shell prompt":        "#8b75ff", // Hazy
-		"syntax preproc":      "#ff6e63", // Bengal
-		"syntax keyword res":  "#ff4fbf", // Pony
-		"syntax keyword type": "#7272ff", // Guppy
-		"syntax operator":     "#ff7f90", // Salmon
-		"syntax name tag":     "#d46eff", // Mauve
-		"syntax name attr":    "#8b75ff", // Hazy
-		"syntax name class":   "#f7f6fb", // Salt
-		"syntax string":       "#bf976f", // Cumin
+		"inline code ink":     "#f4f4f6",
+		"inline code fill":    "#18181c",
+		"link":                "#d4d4d8",
+		"image":               "#e4e4e7",
+		"subdued icon":        "#71717a",
+		"prompt badge ink":    "#000000",
+		"prompt badge fill":   "#ffffff",
+		"prompt dots":         "#ffffff",
+		"prompt dots blur":    "#52525b",
+		"shell border":        "#e4e4e7",
+		"shell border blur":   "#27272e",
+		"shell prompt":        "#ffffff",
+		"syntax preproc":      "#71717a",
+		"syntax keyword res":  "#ffffff",
+		"syntax keyword type": "#d4d4d8",
+		"syntax operator":     "#a1a1aa",
+		"syntax name tag":     "#e4e4e7",
+		"syntax name attr":    "#a1a1aa",
+		"syntax name class":   "#ffffff",
+		"syntax string":       "#b4b4be",
 	}
 	for name, got := range checks {
 		if got != want[name] {
@@ -175,13 +175,12 @@ func TestBuiltinThemesLoadAndDefineEveryToken(t *testing.T) {
 		primary string
 		bgBase  string
 	}{
-		{"gocode-dark", "GoCode Dark", false, "#6b50ff", "#201f26"},
+		{"oled-mono", "OLED Mono", false, "#ffffff", "#000000"},
 		{"gruvbox-dark", "Gruvbox Dark", false, "#fabd2f", "#282828"},
 		{"keanu", "Keanu", false, "#00ff41", "#000000"},
 		{"rose-pine", "Rosé Pine", false, "#c4a7e7", "#191724"},
 		{"rose-pine-moon", "Rosé Pine Moon", false, "#c4a7e7", "#232136"},
 		{"oled-gold", "OLED Black & Yellow", false, "#ffd60a", "#000000"},
-		{"oled-mono", "OLED Black & White", false, "#ffffff", "#000000"},
 		{"oled-amber", "OLED Phosphor Amber", false, "#ffb000", "#000000"},
 		{"rose-pine-dawn", "Rosé Pine Dawn", true, "#907aa9", "#faf4ed"},
 	}
@@ -253,7 +252,7 @@ func TestBuiltinSpotTokensMatchVisualSpec(t *testing.T) {
 }
 
 func TestThemeNameMatchingIsCaseInsensitiveWithAlias(t *testing.T) {
-	for _, name := range []string{"gocode-dark", "GoCode-Dark", " GOCODE-DARK ", "gocode"} {
+	for _, name := range []string{"oled-mono", "OLED-Mono", " OLED-MONO ", "gocode-dark", "gocode", "charm"} {
 		th, err := ResolveTheme(name)
 		if err != nil {
 			t.Fatalf("ResolveTheme(%q): %v", name, err)
@@ -330,7 +329,7 @@ func TestDialogStylesFollowThemeRebuild(t *testing.T) {
 	if _, err := ActivateTheme(DefaultThemeName); err != nil {
 		t.Fatalf("activate default theme: %v", err)
 	}
-	if got := hexOf(colorBg); got != "#201f26" {
+	if got := hexOf(colorBg); got != "#000000" {
 		t.Errorf("colorBg restored = %s, want default bg_base", got)
 	}
 }
@@ -343,4 +342,26 @@ func restoreTheme(t *testing.T) {
 			t.Errorf("restore default theme: %v", err)
 		}
 	})
+}
+
+func TestOLEDMonoPaletteIsStrictlyMonochrome(t *testing.T) {
+	th, ok := builtinTheme("oled-mono")
+	if !ok {
+		t.Fatal("oled-mono missing")
+	}
+	for _, spec := range tokenSpecs {
+		hx := th.Tokens.Hex(spec.name)
+		if len(hx) != 7 || hx[0] != '#' {
+			t.Fatalf("%s invalid hex %q", spec.name, hx)
+		}
+		v, err := strconv.ParseUint(hx[1:], 16, 32)
+		if err != nil {
+			t.Fatalf("%s parse %q: %v", spec.name, hx, err)
+		}
+		r, g, b := int((v>>16)&0xff), int((v>>8)&0xff), int(v&0xff)
+		spread := max(r, g, b) - min(r, g, b)
+		if spread > 16 {
+			t.Errorf("oled-mono token %s = %s has chromatic spread %d > 16", spec.name, hx, spread)
+		}
+	}
 }

@@ -3,7 +3,7 @@
 GoCode's TUI is painted entirely from semantic colour tokens. A theme is a
 fully resolved palette — no colour is derived at render time — and switching
 themes repaints every style without touching a call site. This page documents
-the nine built-in themes (including three pure-black OLED themes), the token
+the eight built-in themes (led by pure-black `oled-mono` as the default), the token
 model, user themes, and the in-app picker and palette editor.
 
 The implementation lives in `internal/tui/theme.go`, `palette.go`,
@@ -23,19 +23,18 @@ The implementation lives in `internal/tui/theme.go`, `palette.go`,
 
 ## Built-in themes
 
-Nine themes ship in `internal/tui/themes_builtin.go`. Names match
-case-insensitively; the deprecated short alias `gocode` resolves to
-`gocode-dark`.
+Eight themes ship in `internal/tui/themes_builtin.go`. Names match
+case-insensitively; deprecated legacy names (`gocode-dark`, `gocode`, `charm`)
+resolve automatically to `oled-mono`.
 
 | Name | Label | Polarity |
 | :-- | :-- | :-- |
-| `gocode-dark` | GoCode Dark | dark (default) |
+| `oled-mono` | OLED Mono | dark (`#000000` OLED, default) |
 | `gruvbox-dark` | Gruvbox Dark | dark |
 | `keanu` | Keanu | dark |
 | `rose-pine` | Rosé Pine | dark |
 | `rose-pine-moon` | Rosé Pine Moon | dark |
 | `oled-gold` | OLED Black & Yellow | dark (`#000000` OLED) |
-| `oled-mono` | OLED Black & White | dark (`#000000` OLED) |
 | `oled-amber` | OLED Phosphor Amber | dark (`#000000` OLED) |
 | `rose-pine-dawn` | Rosé Pine Dawn | light |
 
@@ -144,7 +143,7 @@ Rules (`internal/tui/user_theme.go`):
 - The document is **strict**: unknown tokens, non-string values and malformed
   colours are errors, not silent no-ops.
 - `base` may be a built-in or another user theme; an empty/missing base means
-  `gocode-dark`. Base cycles and unknown bases are per-theme errors.
+  `oled-mono`. Base cycles and unknown bases are per-theme errors.
 - A failed theme is **skipped with a warning** — one bad file cannot break
   startup or hide the rest of the catalog. Selecting a broken theme by name
   reports its real cause instead of a generic "unknown theme".
@@ -160,13 +159,13 @@ Rules (`internal/tui/user_theme.go`):
 Three ways, in precedence order (`ApplyThemeSettings`, `theme.go`):
 
 1. **`GOCODE_THEME`** — `light` selects `rose-pine-dawn`, `dark` selects
-   `gocode-dark`. Any other value is ignored (the variable only forces
+   `oled-mono`. Any other value is ignored (the variable only forces
    a background polarity).
-2. **`[tui] active_theme`** in `config.toml` — default `gocode-dark`.
+2. **`[tui] active_theme`** in `config.toml` — default `oled-mono`.
    The name is validated at config load (same shape rules as file stems);
    matching is case-insensitive. An unknown name never blocks startup: it
    logs a warning and falls back to the default theme.
-3. The **default** (`gocode-dark`) when nothing is configured.
+3. The **default** (`oled-mono`) when nothing is configured.
 
 `[tui] transparent = true` skips painting the app background so the
 terminal's own background shows through; `NO_COLOR` and `TERM=dumb` leave the

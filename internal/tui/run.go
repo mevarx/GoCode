@@ -24,6 +24,8 @@ type ThemeSettings struct {
 	Name string
 	// Transparent skips painting the app background.
 	Transparent bool
+	// ConfigPath is the explicit --config path (empty uses default config.toml).
+	ConfigPath string
 }
 
 // SidebarInfo feeds the sidebar's session/MCP sections. The plan section is
@@ -130,6 +132,7 @@ func Run(
 	m.engine = engine
 	m.themeName = applied.Name
 	m.transparent = theme.Transparent
+	m.configPath = theme.ConfigPath
 	m.sidebar = sidebar
 	m.planStore = plan
 	// Per-workspace prompt history persists across restarts.

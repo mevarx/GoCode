@@ -96,7 +96,7 @@ func TestViewPaintsAppBackgroundEveryPath(t *testing.T) {
 	if v.MouseMode != tea.MouseModeCellMotion {
 		t.Errorf("MouseMode = %v, want cell motion", v.MouseMode)
 	}
-	if got := hexOf(v.BackgroundColor); got != "#201f26" {
+	if got := hexOf(v.BackgroundColor); got != "#000000" {
 		t.Errorf("view background = %s, want default bg_base", got)
 	}
 
@@ -112,7 +112,7 @@ func TestViewPaintsAppBackgroundEveryPath(t *testing.T) {
 	// The real View must route through the same decision.
 	full := newThemeTestModel()
 	full.width, full.height = 100, 30
-	if got := hexOf(full.View().BackgroundColor); got != "#201f26" {
+	if got := hexOf(full.View().BackgroundColor); got != "#000000" {
 		t.Errorf("View background = %s, want default bg_base", got)
 	}
 }

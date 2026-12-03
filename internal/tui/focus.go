@@ -69,6 +69,18 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 	if m.overlays.has(overlayApproval) {
 		return m.updateApproval(msg)
 	}
+
+	// Global shortcuts cheat-sheet works everywhere — including while a turn is
+	// actively streaming or inside another non-approval overlay.
+	if key == "ctrl+/" || key == "ctrl+_" || key == "f1" {
+		if m.overlays.has(overlayShortcuts) {
+			m.closeShortcutsDialog()
+		} else {
+			m.openShortcutsDialog()
+		}
+		return *m, nil
+	}
+
 	if kind, ok := m.overlays.top(); ok {
 		switch kind {
 		case overlayPalette:
@@ -83,6 +95,8 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 			return m.updateThemePicker(msg)
 		case overlayThemeEditor:
 			return m.updateThemeEditor(msg)
+		case overlayShortcuts:
+			return m.updateShortcutsDialog(msg)
 		}
 	}
 

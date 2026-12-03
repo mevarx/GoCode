@@ -514,7 +514,7 @@ func runAgent(cmd *cobra.Command, args []string) error {
 
 	if flagTUI {
 		motion := tui.MotionSettings{Mode: cfg.TUI.Motion, SmoothStreaming: cfg.TUI.SmoothStreaming}
-		theme := tui.ThemeSettings{Name: cfg.TUI.ActiveTheme, Transparent: cfg.TUI.Transparent}
+		theme := tui.ThemeSettings{Name: cfg.TUI.ActiveTheme, Transparent: cfg.TUI.Transparent, ConfigPath: flagConfig}
 		sidebar := tui.SidebarInfo{SessionID: sess.ID(), MCPServers: mcpServerNames(cfg)}
 		if sess.Store() != nil {
 			if rec, err := sess.Store().GetSession(sess.ID()); err == nil && rec != nil {

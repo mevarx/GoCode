@@ -98,7 +98,10 @@ func (m Model) updateThemePicker(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 	case "enter":
 		var cmd tea.Cmd
 		if sel, ok := m.themePicker.SelectedItem().(themeItem); ok {
-			if err := persistActiveTheme(sel.name); err != nil {
+			if err := m.ApplyTheme(sel.name); err != nil {
+				m.addMessage(ChatMessage{Role: RoleError, Label: "GoCode", Content: "Theme failed: " + err.Error()})
+				cmd = m.showToast(toastError, "Theme failed: "+err.Error())
+			} else if err := m.persistActiveTheme(sel.name); err != nil {
 				m.addMessage(ChatMessage{Role: RoleError, Label: "GoCode", Content: "Theme not saved: " + err.Error()})
 				cmd = m.showToast(toastError, "Theme not saved: "+err.Error())
 			} else {
@@ -123,6 +126,7 @@ func (m Model) updateThemePicker(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 	}
 	var cmd tea.Cmd
 	m.themePicker, cmd = filterListUpdate(m.themePicker, m.themeItems, msg)
+	m.previewThemeSelection()
 	return m, cmd
 }
 
@@ -133,12 +137,27 @@ func (m *Model) previewThemeSelection() {
 }
 
 // persistActiveTheme writes the choice to config so it survives restarts.
-func persistActiveTheme(name string) error {
-	cfg, err := config.Load()
+func (m *Model) persistActiveTheme(name string) error {
+	return persistActiveThemeAt(m.configPath, name)
+}
+
+func persistActiveThemeAt(configPath, name string) error {
+	var (
+		cfg config.Config
+		err error
+	)
+	if configPath != "" {
+		cfg, err = config.LoadFromPath(configPath)
+	} else {
+		cfg, err = config.Load()
+	}
 	if err != nil {
 		return err
 	}
 	cfg.TUI.ActiveTheme = name
+	if configPath != "" {
+		return config.SaveToPath(cfg, configPath)
+	}
 	return config.Save(cfg)
 }
 
@@ -241,6 +260,10 @@ func (m Model) updateThemeEditor(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 		}
 		// The file is on disk; only now commit the UI to the saved theme.
 		_ = m.ApplyTheme(m.editor.name)
+		if err := m.persistActiveTheme(m.editor.name); err != nil {
+			m.editor.errMsg = err.Error()
+			return m, nil
+		}
 		m.themeItems = themeListItems()
 		m.themePicker.SetItems(m.themeItems)
 		m.overlays.pop(overlayThemeEditor)

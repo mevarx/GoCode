@@ -184,8 +184,6 @@ var (
 
 	// Struct so one sprite renders in multiple palettes (tests use unstyled).
 	mascotFaceStyles mascotStyles
-	// Inline status-bar mascot shares statusBarBg so there are no gaps.
-	mascotBarStyles mascotStyles
 
 	bannerTaglineStyle lipgloss.Style
 	bannerCardStyle    lipgloss.Style
@@ -358,6 +356,7 @@ func rebuildStyles() {
 
 	inputHintStyle = lipgloss.NewStyle().
 		Foreground(colorMutedFg).
+		Background(col.statusBarBg).
 		Italic(true)
 
 	// Queued-steering indicator: visible but quieter than the input border.
@@ -389,12 +388,6 @@ func rebuildStyles() {
 		mouth: lipgloss.NewStyle().Foreground(colorMascotMouth),
 		tip:   lipgloss.NewStyle().Foreground(colorMascotTip).Bold(true),
 	}
-	mascotBarStyles = mascotStyles{
-		body:  lipgloss.NewStyle().Foreground(colorMascotBody).Background(col.statusBarBg),
-		eye:   lipgloss.NewStyle().Foreground(colorMascotEye).Background(col.statusBarBg).Bold(true),
-		mouth: lipgloss.NewStyle().Foreground(colorMascotMouth).Background(col.statusBarBg),
-		tip:   lipgloss.NewStyle().Foreground(colorMascotTip).Background(col.statusBarBg).Bold(true),
-	}
 
 	// Startup banner tokens.
 	bannerTaglineStyle = lipgloss.NewStyle().Foreground(colorMutedFg).Italic(true)
@@ -414,12 +407,12 @@ func rebuildStyles() {
 	bannerDescStyle = lipgloss.NewStyle().
 		Foreground(colorMutedFg)
 
-	// Soft-tinted pills for metadata chips.
+	// Soft-tinted pills for metadata chips; tokens adapt cleanly to every theme.
 	chipTextStyle = lipgloss.NewStyle().Background(col.userBg).Bold(true).Padding(0, rowPadCompact)
 
-	chipVersionStyle = chipTextStyle.Foreground(colorAccent)
-	chipProviderStyle = chipTextStyle.Foreground(colorSuccess)
-	chipModelStyle = chipTextStyle.Foreground(colorWarning)
+	chipVersionStyle = chipTextStyle.Foreground(activeTheme.Tokens.Primary)
+	chipProviderStyle = chipTextStyle.Foreground(activeTheme.Tokens.Accent)
+	chipModelStyle = chipTextStyle.Foreground(activeTheme.Tokens.Secondary)
 
 	compactTitleStyle = lipgloss.NewStyle().Foreground(colorAccent).Bold(true)
 	compactMutedStyle = lipgloss.NewStyle().Foreground(colorMutedFg)
@@ -431,29 +424,24 @@ func rebuildStyles() {
 	composerFocusedStyle = lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
 		BorderForeground(overrideOr(ov.ShellBorderFocused, t.Primary)).
-		Background(t.BgLessVisible).
 		Padding(0, rowPadCompact)
 
 	composerBlurredStyle = lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
 		BorderForeground(overrideOr(ov.ShellBorderBlurred, t.Separator)).
-		Background(t.BgLessVisible).
 		Padding(0, rowPadCompact)
 
 	composerBusyStyle = lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
 		BorderForeground(t.Warning).
-		Background(t.BgLessVisible).
 		Padding(0, rowPadCompact)
 
 	promptDotsFocusedStyle = lipgloss.NewStyle().
 		Foreground(overrideOr(ov.PromptDotsFocused, t.Primary)).
-		Background(t.BgLessVisible).
 		Bold(true)
 
 	promptDotsBlurredStyle = lipgloss.NewStyle().
-		Foreground(overrideOr(ov.PromptDotsBlurred, t.FgMostSubtle)).
-		Background(t.BgLessVisible)
+		Foreground(overrideOr(ov.PromptDotsBlurred, t.FgMostSubtle))
 
 	promptBadgeStyle = lipgloss.NewStyle().
 		Foreground(overrideOr(ov.PromptBadgeFg, t.OnPrimary)).
@@ -461,8 +449,7 @@ func rebuildStyles() {
 		Bold(true)
 
 	composerHintStyle = lipgloss.NewStyle().
-		Foreground(t.FgMostSubtle).
-		Background(t.BgLessVisible)
+		Foreground(t.FgMostSubtle)
 
 	// Structured sidebar styles.
 	sidebarPanelStyle = lipgloss.NewStyle().

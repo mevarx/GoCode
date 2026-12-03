@@ -1,5 +1,15 @@
 # GoCode Changelog
 
+### v0.8.4 — 2026-12-03
+
+Pure monochrome `OLED Mono` default theme, compact monochrome Pixel Cat companion, theme-adaptive UI/telemetry, persistent theme selection across restarts, global `Ctrl+/` (`F1`) shortcuts modal, and dead-code cleanup. Full notes: `docs/releases/v0.8.4.md`.
+
+- **Pure Monochrome `OLED Mono` Default Theme** — promoted `oled-mono` (`#000000` canvas, obsidian surfaces, titanium-silver ramp, zero leaked colors across all 56 tokens) to the default theme; deprecated legacy `gocode-dark`, `gocode`, and `charm` names resolve automatically to `oled-mono`.
+- **Theme-Adaptive UI & Persistence** — synced Hero Card chips, RAM/battery telemetry, and git rows to active theme tokens, replaced color emojis (`⚡`, `⏱`) with monochrome glyphs (`+`, `◷`), aligned wide-mode chat+sidebar edges flush with the status bar, and fixed `/theme` (`Ctrl+T`) config persistence across restarts and `--config`.
+- **Compact Monochrome Pixel Cat Companion** — removed the `[▪ ━ ▪]` status-bar symbol under the chatbox and introduced a 2× half-block monochrome Pixel Cat in both the Hero Card (4×12) and perched above the composer (2×10) with state-aware animations (`ready`, `thinking`, `writing`, `running`, `done`, `stumbled`).
+- **Global Keyboard Shortcuts Modal (`Ctrl+/` or `F1`)** — shrunk the footer key hints into a single `Ctrl+/ shortcuts` trigger opening a scrollable cheat-sheet modal anywhere in the UI, including while streaming.
+- **Dead-Code Cleanup** — removed unreachable helpers (`PublishPermissionModeChanged`, `userThemeError.Error`, `userThemeError.Unwrap`) verified clean with `deadcode -test ./...`.
+
 ### v0.8.3 — 2026-12-02
 
 Unique cyber-terminal identity, live system/git/quota telemetry, three true OLED themes, inline scrollable `/help`, separated clear commands, and Windows permission fixes. Full notes: `docs/releases/v0.8.3.md`.

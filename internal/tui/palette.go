@@ -373,13 +373,3 @@ func paletteHex(name string) (string, bool) {
 	hex, ok := paletteLower[strings.ToLower(strings.TrimSpace(name))]
 	return hex, ok
 }
-
-// tone resolves a palette name in theme definitions. An unknown name is a
-// programming error in a built-in theme, so it fails loudly at init.
-func tone(name string) string {
-	hex, ok := paletteHex(name)
-	if !ok {
-		panic("tui: unknown palette colour " + name)
-	}
-	return hex
-}

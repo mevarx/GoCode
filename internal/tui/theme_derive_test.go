@@ -39,10 +39,10 @@ func TestDiffTintMatchesRecomputedPaletteValues(t *testing.T) {
 func TestDefaultThemePinsFittedDiffBands(t *testing.T) {
 	th, _ := builtinTheme(DefaultThemeName)
 	want := map[string]string{
-		"diff_insert_code_bg":   "#303a30",
-		"diff_insert_gutter_bg": "#293229",
-		"diff_delete_code_bg":   "#3a3030",
-		"diff_delete_gutter_bg": "#332929",
+		"diff_insert_code_bg":   "#16161b",
+		"diff_insert_gutter_bg": "#101014",
+		"diff_delete_code_bg":   "#1c1c22",
+		"diff_delete_gutter_bg": "#141418",
 	}
 	for token, hex := range want {
 		if got := th.Tokens.Hex(token); got != hex {
