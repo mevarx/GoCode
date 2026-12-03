@@ -262,15 +262,8 @@ func (a *AgentLoop) runWorkers(ctx context.Context, tasks []subagentRequest) []W
 		if a.Session != nil {
 			result.SessionID = a.Session.ID()
 		}
-		if err := a.transitionWorker(savedWorker{Result: result}, workerQueued, ""); err != nil {
-			result.Status, result.Phase = SubagentError, workerFailed
-			result.Failure = fmt.Sprintf("Could not record queued worker: %v", err)
-			a.emitWorker(result, SubagentEvent{Status: result.Status, Summary: result.Failure, Result: &result})
-		} else {
-			result.Phase = workerQueued
-			a.emitWorker(result, SubagentEvent{Status: SubagentQueued})
-			needsBaseline = needsBaseline || mode == "full"
-		}
+		result = a.queueWorkerAttempt(savedWorker{Result: result}, "")
+		needsBaseline = needsBaseline || result.Phase == workerQueued && mode == "full"
 		targets[i] = target{provider: p, err: targetErr}
 		results[i] = result
 	}
@@ -279,13 +272,9 @@ func (a *AgentLoop) runWorkers(ctx context.Context, tasks []subagentRequest) []W
 	var baselineErr error
 	var inputRevision string
 	if needsBaseline {
-		if !a.WorkerSettings.Isolated {
-			baselineErr = errors.New("isolated writing is disabled; use read_only or enable tools.isolated_workers")
-		} else {
-			baseline, baselineErr = captureWorkerBaseline(ctx, a.WorkspaceRoot, a.WorkerSettings.SensitivePatterns)
-			if baselineErr == nil {
-				inputRevision = baseline.revision()
-			}
+		baseline, baselineErr = a.captureWorkerInput(ctx)
+		if baselineErr == nil {
+			inputRevision = baseline.revision()
 		}
 	}
 
@@ -313,6 +302,26 @@ func (a *AgentLoop) runWorkers(ctx context.Context, tasks []subagentRequest) []W
 	}
 	wg.Wait()
 	return results
+}
+
+func (a *AgentLoop) queueWorkerAttempt(worker savedWorker, expected string) WorkerResult {
+	worker.Result.Status, worker.Result.Phase = SubagentQueued, workerQueued
+	result := worker.Result
+	if err := a.transitionWorker(worker, workerQueued, expected); err != nil {
+		result.Status, result.Phase = SubagentError, workerFailed
+		result.Failure = fmt.Sprintf("Could not record queued worker: %v", err)
+		a.emitWorker(result, SubagentEvent{Status: result.Status, Summary: result.Failure, Result: &result})
+	} else {
+		a.emitWorker(result, SubagentEvent{Status: SubagentQueued})
+	}
+	return result
+}
+
+func (a *AgentLoop) captureWorkerInput(ctx context.Context) (*workerBaseline, error) {
+	if !a.WorkerSettings.Isolated {
+		return nil, errors.New("isolated writing is disabled; use read_only or enable tools.isolated_workers")
+	}
+	return captureWorkerBaseline(ctx, a.WorkspaceRoot, a.WorkerSettings.SensitivePatterns)
 }
 
 func (a *AgentLoop) resolveSubagentTarget(req subagentRequest) (provider.Provider, string, string, error) {

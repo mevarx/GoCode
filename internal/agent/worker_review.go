@@ -214,8 +214,13 @@ func (a *AgentLoop) workerCommand(ctx context.Context, args []string) {
 		a.emit(LoopEvent{Kind: EventNotice, Text: strings.Join(lines, "\n")})
 		return
 	}
-	if len(args) != 2 || (action != "show" && action != "history" && action != "accept" && action != "reject") {
-		a.emit(LoopEvent{Kind: EventError, Text: "Usage: /worker [list|show ID|history ID|accept ID|reject ID]"})
+	if len(args) != 2 || (action != "show" && action != "history" && action != "resume" && action != "accept" && action != "reject") {
+		a.emit(LoopEvent{Kind: EventError, Text: "Usage: /worker [list|show ID|history ID|resume ID|accept ID|reject ID]"})
+		return
+	}
+	if action == "resume" {
+		result := a.resumeWorker(ctx, args[1])
+		a.emit(LoopEvent{Kind: EventToolResult, Tool: "resume_worker", Text: result.String(), Data: result.Data, IsError: result.Error != ""})
 		return
 	}
 	if action == "reject" {
@@ -290,7 +295,20 @@ func (a *AgentLoop) showWorkerHistory(worker savedWorker) {
 		ApplyStatus string             `json:"apply_status,omitempty"`
 	}{WorkerID: worker.Result.ID, Transitions: events}
 	for _, event := range events {
-		lines = append(lines, fmt.Sprintf("%s  %s", event.At.Format(time.RFC3339), event.Phase))
+		line := fmt.Sprintf("%s  %s", event.At.Format(time.RFC3339), event.Phase)
+		if event.AttemptID != "" {
+			line += "  attempt " + event.AttemptID
+		}
+		if event.Checkout != "" {
+			line += "  checkout " + event.Checkout
+		}
+		if event.ResumedFrom != nil {
+			line += "  resumed from " + event.ResumedFrom.AttemptID
+			if event.ResumedFrom.Checkout != "" {
+				line += "  previous checkout " + event.ResumedFrom.Checkout
+			}
+		}
+		lines = append(lines, line)
 	}
 	if len(events) == 0 {
 		lines = append(lines, "No transitions recorded. Current phase: "+string(worker.Result.Phase))

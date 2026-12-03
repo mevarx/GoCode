@@ -120,8 +120,11 @@ func TestWorkerLifecycleSurvivesProcessExit(t *testing.T) {
 						t.Fatalf("last checkout is not discoverable: %+v", show)
 					}
 					workerTestRead(t, started.Checkout, "fixture.txt", "after\n")
+					workerTestRead(t, root, "fixture.txt", "before\n")
+					testResumeWorkerFromFreshSnapshot(t, store, reopen, started)
+				} else {
+					workerTestRead(t, root, "fixture.txt", "before\n")
 				}
-				workerTestRead(t, root, "fixture.txt", "before\n")
 				return
 			}
 			if started.Patch == nil || !strings.Contains(show.Diff, "+after") {
@@ -140,6 +143,81 @@ func TestWorkerLifecycleSurvivesProcessExit(t *testing.T) {
 				t.Fatalf("expected one completed mutation: %+v, %v", applies, err)
 			}
 		})
+	}
+}
+
+func testResumeWorkerFromFreshSnapshot(t *testing.T, store *session.SessionStore, reopen func() *AgentLoop, prior savedWorker) {
+	t.Helper()
+	engine := reopen()
+	root := engine.WorkspaceRoot
+	registry := provider.NewRegistry()
+	registry.Register(&orchMockProvider{
+		name: prior.Result.Provider,
+		reply: func(i int, model string, history []provider.Message, _ []provider.ToolSpec) []provider.StreamChunk {
+			if model != prior.Result.Model {
+				return []provider.StreamChunk{{Err: errors.New("resume changed the saved model")}}
+			}
+			if i == 0 {
+				if len(history) == 0 || history[len(history)-1].Content != prior.Result.Task {
+					return []provider.StreamChunk{{Err: errors.New("resume changed the saved task")}}
+				}
+				return []provider.StreamChunk{{ToolCalls: []provider.ToolCall{{
+					ID: "resumed-edit", Name: "file_patch",
+					Args: json.RawMessage(`{"path":"fixture.txt","find":"latest","replace":"resumed"}`),
+				}}}}
+			}
+			return []provider.StreamChunk{{Delta: "Ready for review after resuming."}, {Done: true}}
+		},
+	})
+	engine.Registry = registry
+	if err := engine.ToolRegistry.Register(&tools.FilePatchTool{WorkspaceRoot: root}); err != nil {
+		t.Fatal(err)
+	}
+	engine.Approval.SetPermissions([]string{"file_patch", "apply_worker_patch"}, nil)
+	command := "/worker resume " + prior.Result.ID
+	if result := workerReviewResult(t, engine, command); !result.IsError || !strings.Contains(result.Text, "isolated writing is disabled") {
+		t.Fatalf("resume bypassed isolation settings: %+v", result)
+	}
+	engine.WorkerSettings.Isolated = true
+	workerTestWrite(t, root, "fixture.txt", "staged\n")
+	workerTestGit(t, root, "add", "--", "fixture.txt")
+	workerTestWrite(t, root, "fixture.txt", "latest\n")
+	index := workerTestGit(t, root, "ls-files", "--stage")
+
+	res := workerReviewResult(t, engine, command)
+	var attempt WorkerResult
+	if res.IsError || json.Unmarshal(res.Data, &attempt) != nil ||
+		attempt.ID != prior.Result.ID || attempt.AttemptID == "" || attempt.AttemptID == prior.Result.AttemptID ||
+		attempt.RunID == prior.Result.RunID || attempt.Phase != workerAwaitingReview || attempt.PatchID == "" ||
+		attempt.InputRevision == "" || attempt.InputRevision == prior.Result.InputRevision {
+		t.Fatalf("invalid resumed attempt: %+v (%+v)", res, attempt)
+	}
+	workerTestRead(t, prior.Checkout, "fixture.txt", "after\n")
+	workerTestRead(t, root, "fixture.txt", "latest\n")
+	if result := workerReviewResult(t, reopen(), command); !result.IsError || !strings.Contains(result.Text, "awaiting review") {
+		t.Fatalf("duplicate resume = %+v", result)
+	}
+	events, err := reopen().workerHistory(attempt.ID)
+	if err != nil || len(events) != 6 {
+		t.Fatalf("history = %+v, %v", events, err)
+	}
+	if queued := events[3]; queued.Phase != workerQueued || queued.AttemptID != attempt.AttemptID || queued.RunID != attempt.RunID ||
+		queued.ResumedFrom == nil || queued.ResumedFrom.AttemptID != prior.Result.AttemptID || queued.ResumedFrom.Checkout != prior.Checkout {
+		t.Fatalf("resume lineage was lost: %+v", queued)
+	}
+	for i := range 2 {
+		result := workerReviewResult(t, reopen(), "/worker accept "+attempt.PatchID)
+		if result.IsError || (i == 1 && !strings.Contains(result.Text, "already applied")) {
+			t.Fatalf("resumed patch approval %d: %+v", i, result)
+		}
+	}
+	workerTestRead(t, root, "fixture.txt", "resumed\n")
+	if got := workerTestGit(t, root, "ls-files", "--stage"); got != index {
+		t.Fatalf("index changed: %s", got)
+	}
+	applies, err := store.JournalEntries("lifecycle", root, "apply", "completed")
+	if err != nil || len(applies) != 1 || applies[0].ID != attempt.PatchID {
+		t.Fatalf("expected exactly one resumed mutation: %+v, %v", applies, err)
 	}
 }
 
@@ -215,6 +293,9 @@ func TestWorkerLifecycleReadsLegacyRows(t *testing.T) {
 	engine.WorkspaceRoot = root
 	if ev := workerReviewResult(t, engine, "/worker show unfinished"); !strings.Contains(ev.Text, "interrupted") || !strings.Contains(ev.Text, "Inspect old code") {
 		t.Fatalf("legacy running worker was lost: %+v", ev)
+	}
+	if ev := workerReviewResult(t, engine, "/worker resume unfinished"); !ev.IsError || !strings.Contains(ev.Text, "missing recorded") {
+		t.Fatalf("incomplete legacy task resumed: %+v", ev)
 	}
 	if ev := workerReviewResult(t, engine, "/worker show finished"); !strings.Contains(ev.Text, "completed") || !strings.Contains(ev.Text, "Old report") {
 		t.Fatalf("legacy result was lost: %+v", ev)
