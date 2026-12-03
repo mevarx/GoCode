@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"charm.land/bubbles/v2/list"
+	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
@@ -17,6 +18,7 @@ type providerWizardStep int
 
 const (
 	providerStepSelect providerWizardStep = iota
+	providerStepConfigure
 	providerStepPingAsk
 	providerStepPinging
 	providerStepPingResult
@@ -28,10 +30,14 @@ type providerItem struct {
 }
 
 func (i providerItem) Title() string {
-	if i.status.Active {
+	switch {
+	case i.status.Active:
 		return "● " + i.status.Name
+	case i.status.Configured:
+		return "✓ " + i.status.Name
+	default:
+		return "○ " + i.status.Name
 	}
-	return "  " + i.status.Name
 }
 
 func (i providerItem) Description() string {
@@ -41,6 +47,9 @@ func (i providerItem) Description() string {
 	}
 	if i.status.DefaultModel != "" {
 		parts = append(parts, "default: "+i.status.DefaultModel)
+	}
+	if !i.status.Configured {
+		parts = append(parts, "Enter to configure")
 	}
 	if len(parts) == 0 {
 		return "provider"
@@ -79,6 +88,13 @@ type providerPingMsg struct {
 	res          provider.PingResult
 }
 
+type providerCfgField struct {
+	key    string
+	label  string
+	input  textinput.Model
+	secret bool
+}
+
 type providerWizard struct {
 	step             providerWizardStep
 	providerList     list.Model
@@ -91,6 +107,11 @@ type providerWizard struct {
 	modelItems       []list.Item
 	lockDefaultProv  bool
 	saveDefaultModel bool
+	cfgDirectClose   bool
+	cfgFields        []providerCfgField
+	cfgFocus         int
+	cfgRevealSecret  bool
+	cfgErr           string
 }
 
 func (m *Model) openProviderPicker() {
@@ -133,6 +154,162 @@ func (m *Model) resizeProviderPicker() {
 	if len(m.providerWiz.modelItems) > 0 {
 		m.providerWiz.modelList.SetSize(w, min(14, h))
 	}
+}
+
+func (m *Model) openProviderConfigureFor(name string) {
+	m.openProviderPicker()
+	pw := &m.providerWiz
+	pw.chosen = name
+	pw.cfgDirectClose = true
+	pw.lockDefaultProv = !m.providerLocked || name == m.providerName
+	pw.saveDefaultModel = false
+	if m.registry != nil {
+		for _, st := range m.registry.Statuses() {
+			if strings.EqualFold(st.Name, name) {
+				pw.chosen = st.Name
+				pw.chosenStatus = st
+				break
+			}
+		}
+	}
+	m.openProviderConfigureStep(pw.chosen)
+}
+
+func (m *Model) openProviderConfigureStep(name string) {
+	pw := &m.providerWiz
+	if m.registry == nil {
+		pw.step = providerStepPingAsk
+		return
+	}
+	p := m.registry.Get(name)
+	cp, ok := p.(provider.ConfigurableProvider)
+	if !ok {
+		pw.step = providerStepPingAsk
+		return
+	}
+	s := cp.CurrentSettings()
+	dlgW := max(40, min(78, m.width-4))
+	inputW := max(20, min(46, dlgW-22))
+
+	makeInput := func(val, placeholder string, secret bool) textinput.Model {
+		ti := textinput.New()
+		ti.SetValue(val)
+		ti.Placeholder = placeholder
+		ti.SetWidth(inputW)
+		if secret {
+			ti.EchoMode = textinput.EchoPassword
+			ti.EchoCharacter = '*'
+		}
+		return ti
+	}
+
+	var fields []providerCfgField
+	switch {
+	case s.IsCopilot:
+		fields = []providerCfgField{
+			{key: "api_key", label: "OAuth token", input: makeInput("", "paste session token (optional)", true), secret: true},
+			{key: "api_key_env", label: "Token env var", input: makeInput(s.APIKeyEnv, "GITHUB_COPILOT_TOKEN", false)},
+			{key: "default_model", label: "Default model", input: makeInput(s.DefaultModel, "gpt-4.1", false)},
+		}
+	default:
+		if s.NeedsAPIKey {
+			fields = append(fields,
+				providerCfgField{key: "api_key", label: "API key", input: makeInput(s.APIKey, "paste API key (or leave blank for env)", true), secret: true},
+				providerCfgField{key: "api_key_env", label: "API key env", input: makeInput(s.APIKeyEnv, "e.g. FIREWORKS_API_KEY", false)},
+			)
+		}
+		if s.HasBaseURL {
+			urlLabel := "Base URL"
+			if !s.NeedsAPIKey {
+				urlLabel = "Host URL"
+			}
+			fields = append(fields, providerCfgField{
+				key:   "base_url",
+				label: urlLabel,
+				input: makeInput(s.BaseURL, "https://api.example.com/v1", false),
+			})
+		}
+		fields = append(fields, providerCfgField{
+			key:   "default_model",
+			label: "Default model",
+			input: makeInput(s.DefaultModel, "model id", false),
+		})
+	}
+
+	pw.cfgFields = fields
+	pw.cfgFocus = 0
+	pw.cfgRevealSecret = false
+	pw.cfgErr = ""
+	pw.focusCfgField(0)
+	pw.step = providerStepConfigure
+}
+
+func (pw *providerWizard) focusCfgField(idx int) {
+	if len(pw.cfgFields) == 0 {
+		pw.cfgFocus = 0
+		return
+	}
+	idx = ((idx % len(pw.cfgFields)) + len(pw.cfgFields)) % len(pw.cfgFields)
+	pw.cfgFocus = idx
+	for i := range pw.cfgFields {
+		if i == idx {
+			pw.cfgFields[i].input.Focus()
+		} else {
+			pw.cfgFields[i].input.Blur()
+		}
+	}
+}
+
+func (m *Model) saveProviderConfigure() tea.Cmd {
+	pw := &m.providerWiz
+	if m.registry == nil {
+		pw.cfgErr = "no provider registry configured"
+		return nil
+	}
+	p := m.registry.Get(pw.chosen)
+	cp, ok := p.(provider.ConfigurableProvider)
+	if !ok {
+		pw.step = providerStepPingAsk
+		return nil
+	}
+
+	next := cp.CurrentSettings()
+	for _, f := range pw.cfgFields {
+		val := strings.TrimSpace(f.input.Value())
+		switch f.key {
+		case "api_key":
+			next.APIKey = val
+		case "api_key_env":
+			next.APIKeyEnv = val
+		case "base_url":
+			next.BaseURL = val
+		case "default_model":
+			next.DefaultModel = val
+		}
+	}
+
+	if err := cp.ApplySettings(next); err != nil {
+		pw.cfgErr = err.Error()
+		return nil
+	}
+	if err := config.SaveProviderSettings(m.configPath, pw.chosen, next.BaseURL, next.APIKey, next.APIKeyEnv, next.DefaultModel); err != nil {
+		pw.cfgErr = err.Error()
+		return nil
+	}
+
+	// Refresh cached status list so the popup immediately reflects configured badge.
+	var items []list.Item
+	for _, st := range m.registry.Statuses() {
+		items = append(items, providerItem{status: st})
+		if strings.EqualFold(st.Name, pw.chosen) {
+			pw.chosenStatus = st
+		}
+	}
+	pw.providerItems = items
+	pw.providerList.SetItems(items)
+	pw.cfgErr = ""
+	pw.step = providerStepPingAsk
+	return m.showToast(toastSuccess, "Saved "+pw.chosen+" settings")
 }
 
 func (m *Model) startProviderPing(name string) tea.Cmd {
@@ -223,15 +400,32 @@ func (m *Model) updateProviderPicker(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 				m.closeProviderPicker()
 				return *m, nil
 			}
+		case "c", "C":
+			if !pw.providerList.SettingFilter() {
+				if sel, ok := pw.providerList.SelectedItem().(providerItem); ok {
+					pw.chosen = sel.status.Name
+					pw.chosenStatus = sel.status
+					pw.cfgDirectClose = false
+					pw.lockDefaultProv = !m.providerLocked || sel.status.Name == m.providerName
+					pw.saveDefaultModel = false
+					m.openProviderConfigureStep(pw.chosen)
+					return *m, nil
+				}
+			}
 		case "enter":
 			if !pw.providerList.SettingFilter() {
 				if sel, ok := pw.providerList.SelectedItem().(providerItem); ok {
 					pw.chosen = sel.status.Name
 					pw.chosenStatus = sel.status
+					pw.cfgDirectClose = false
 					// Lock the initial provider automatically when fresh (!m.providerLocked),
 					// or when re-choosing an already-locked default; otherwise opt-in.
 					pw.lockDefaultProv = !m.providerLocked || sel.status.Name == m.providerName
 					pw.saveDefaultModel = false
+					if !sel.status.Configured {
+						m.openProviderConfigureStep(pw.chosen)
+						return *m, nil
+					}
 					pw.step = providerStepPingAsk
 					return *m, nil
 				}
@@ -246,6 +440,44 @@ func (m *Model) updateProviderPicker(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 		var cmd tea.Cmd
 		pw.providerList, cmd = filterListUpdate(pw.providerList, pw.providerItems, msg)
 		return *m, cmd
+
+	case providerStepConfigure:
+		switch key {
+		case "esc":
+			if pw.cfgDirectClose {
+				m.closeProviderPicker()
+			} else {
+				pw.step = providerStepSelect
+			}
+			return *m, nil
+		case "tab", "down", "ctrl+n":
+			pw.focusCfgField(pw.cfgFocus + 1)
+			return *m, nil
+		case "shift+tab", "up":
+			pw.focusCfgField(pw.cfgFocus - 1)
+			return *m, nil
+		case "ctrl+r":
+			pw.cfgRevealSecret = !pw.cfgRevealSecret
+			for i := range pw.cfgFields {
+				if !pw.cfgFields[i].secret {
+					continue
+				}
+				if pw.cfgRevealSecret {
+					pw.cfgFields[i].input.EchoMode = textinput.EchoNormal
+				} else {
+					pw.cfgFields[i].input.EchoMode = textinput.EchoPassword
+				}
+			}
+			return *m, nil
+		case "enter":
+			return *m, m.saveProviderConfigure()
+		}
+		if pw.cfgFocus >= 0 && pw.cfgFocus < len(pw.cfgFields) {
+			var cmd tea.Cmd
+			pw.cfgFields[pw.cfgFocus].input, cmd = pw.cfgFields[pw.cfgFocus].input.Update(msg)
+			return *m, cmd
+		}
+		return *m, nil
 
 	case providerStepPingAsk:
 		switch key {
@@ -272,6 +504,9 @@ func (m *Model) updateProviderPicker(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 
 	case providerStepPingResult:
 		switch key {
+		case "e", "E":
+			m.openProviderConfigureStep(pw.chosen)
+			return *m, nil
 		case "r", "R":
 			return *m, m.startProviderPing(pw.chosen)
 		case "c", "C", "enter":
@@ -399,7 +634,42 @@ func (m *Model) renderProviderPicker() string {
 
 	switch pw.step {
 	case providerStepSelect:
-		return dialogFrame("Switch Provider", dialogNormal, pw.providerList.View(), dlgW)
+		hint := dialogHelp(
+			[2]string{"enter", "switch / setup"},
+			[2]string{"c", "configure"},
+			[2]string{"/", "filter"},
+			[2]string{"esc", "close"},
+		)
+		return dialogFrame("Switch & Configure Provider", dialogNormal, pw.providerList.View()+"\n\n"+hint, dlgW)
+
+	case providerStepConfigure:
+		var lines []string
+		lines = append(lines, lipgloss.NewStyle().Foreground(tk.FgSubtle).Render(
+			"Configure credentials, endpoint, and default model directly here:",
+		), "")
+		for i, f := range pw.cfgFields {
+			prefix := "  "
+			lStyle := lipgloss.NewStyle().Foreground(tk.FgSubtle)
+			if i == pw.cfgFocus {
+				prefix = lipgloss.NewStyle().Foreground(tk.Primary).Bold(true).Render("▸ ")
+				lStyle = lipgloss.NewStyle().Foreground(tk.Primary).Bold(true)
+			}
+			lines = append(lines, prefix+lStyle.Width(16).Render(f.label)+f.input.View())
+		}
+		if pw.cfgErr != "" {
+			lines = append(lines, "", lipgloss.NewStyle().Foreground(tk.Destructive).Render("✗ "+pw.cfgErr))
+		}
+		revealHint := "show key"
+		if pw.cfgRevealSecret {
+			revealHint = "hide key"
+		}
+		lines = append(lines, "", dialogHelp(
+			[2]string{"↑↓/tab", "field"},
+			[2]string{"ctrl+r", revealHint},
+			[2]string{"enter", "save & ping"},
+			[2]string{"esc", "back"},
+		))
+		return dialogFrame("Configure Provider · "+pw.chosen, dialogNormal, strings.Join(lines, "\n"), dlgW)
 
 	case providerStepPingAsk:
 		title := lipgloss.NewStyle().Foreground(tk.Primary).Bold(true).Render("Connection Ping Test · " + pw.chosen)
@@ -433,6 +703,7 @@ func (m *Model) renderProviderPicker() string {
 		}
 		info := lipgloss.NewStyle().Foreground(tk.FgSubtle).Render(errTxt)
 		help := dialogHelp(
+			[2]string{"e", "edit config"},
 			[2]string{"r", "retry ping"},
 			[2]string{"c / enter", "continue with defaults"},
 			[2]string{"esc", "back"},

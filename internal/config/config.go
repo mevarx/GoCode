@@ -700,6 +700,55 @@ func writeConfigFile(cfg Config, path string) error {
 	return nil
 }
 
+func gatewayConfigPtr(cfg *Config, providerName string) *GatewayConfig {
+	switch strings.ToLower(strings.TrimSpace(providerName)) {
+	case "omniroute":
+		return &cfg.Provider.OmniRoute
+	case "openai":
+		return &cfg.Provider.OpenAI
+	case "gemini":
+		return &cfg.Provider.Gemini
+	case "groq":
+		return &cfg.Provider.Groq
+	case "openrouter":
+		return &cfg.Provider.OpenRouter
+	case "anthropic":
+		return &cfg.Provider.Anthropic
+	case "qwen":
+		return &cfg.Provider.Qwen
+	case "kimi":
+		return &cfg.Provider.Kimi
+	case "hermes":
+		return &cfg.Provider.Hermes
+	case "xai":
+		return &cfg.Provider.XAI
+	case "mistral":
+		return &cfg.Provider.Mistral
+	case "mistral-vibe":
+		return &cfg.Provider.MistralVibe
+	case "minimax":
+		return &cfg.Provider.MiniMax
+	case "deepseek":
+		return &cfg.Provider.DeepSeek
+	case "together":
+		return &cfg.Provider.Together
+	case "fireworks":
+		return &cfg.Provider.Fireworks
+	case "cerebras":
+		return &cfg.Provider.Cerebras
+	case "zhipu":
+		return &cfg.Provider.Zhipu
+	case "nvidia":
+		return &cfg.Provider.Nvidia
+	case "opencode-go":
+		return &cfg.Provider.OpenCodeGo
+	case "commandcode":
+		return &cfg.Provider.CommandCode
+	default:
+		return nil
+	}
+}
+
 // SetProviderDefaultModel updates the default_model configured for providerName.
 func SetProviderDefaultModel(cfg *Config, providerName, model string) {
 	if cfg == nil {
@@ -712,51 +761,13 @@ func SetProviderDefaultModel(cfg *Config, providerName, model string) {
 	switch strings.ToLower(strings.TrimSpace(providerName)) {
 	case "ollama":
 		cfg.Provider.Ollama.DefaultModel = model
-	case "omniroute":
-		cfg.Provider.OmniRoute.DefaultModel = model
-	case "openai":
-		cfg.Provider.OpenAI.DefaultModel = model
-	case "gemini":
-		cfg.Provider.Gemini.DefaultModel = model
-	case "groq":
-		cfg.Provider.Groq.DefaultModel = model
-	case "openrouter":
-		cfg.Provider.OpenRouter.DefaultModel = model
-	case "anthropic":
-		cfg.Provider.Anthropic.DefaultModel = model
-	case "qwen":
-		cfg.Provider.Qwen.DefaultModel = model
-	case "kimi":
-		cfg.Provider.Kimi.DefaultModel = model
-	case "hermes":
-		cfg.Provider.Hermes.DefaultModel = model
-	case "xai":
-		cfg.Provider.XAI.DefaultModel = model
-	case "mistral":
-		cfg.Provider.Mistral.DefaultModel = model
-	case "mistral-vibe":
-		cfg.Provider.MistralVibe.DefaultModel = model
-	case "minimax":
-		cfg.Provider.MiniMax.DefaultModel = model
-	case "deepseek":
-		cfg.Provider.DeepSeek.DefaultModel = model
-	case "together":
-		cfg.Provider.Together.DefaultModel = model
-	case "fireworks":
-		cfg.Provider.Fireworks.DefaultModel = model
-	case "cerebras":
-		cfg.Provider.Cerebras.DefaultModel = model
-	case "zhipu":
-		cfg.Provider.Zhipu.DefaultModel = model
-	case "nvidia":
-		cfg.Provider.Nvidia.DefaultModel = model
-	case "opencode-go":
-		cfg.Provider.OpenCodeGo.DefaultModel = model
-	case "commandcode":
-		cfg.Provider.CommandCode.DefaultModel = model
 	case "copilot":
 		cfg.Provider.Copilot.DefaultModel = model
 	default:
+		if gp := gatewayConfigPtr(cfg, providerName); gp != nil {
+			gp.DefaultModel = model
+			return
+		}
 		if cfg.Provider.Custom == nil {
 			return
 		}
@@ -767,20 +778,28 @@ func SetProviderDefaultModel(cfg *Config, providerName, model string) {
 	}
 }
 
+func loadConfigForSave(configPath string) (Config, error) {
+	if configPath != "" {
+		cfg, err := LoadFromPath(configPath)
+		if errors.Is(err, os.ErrNotExist) {
+			return DefaultConfig(), nil
+		}
+		return cfg, err
+	}
+	return Load()
+}
+
+func saveConfigForPath(cfg Config, configPath string) error {
+	if configPath != "" {
+		return SaveToPath(cfg, configPath)
+	}
+	return Save(cfg)
+}
+
 // SaveProviderSelection persists the user's provider choice and/or default model
 // into configPath (or ConfigFilePath when configPath is empty).
 func SaveProviderSelection(configPath, providerName, model string, lockDefaultProvider, saveDefaultModel bool) error {
-	var cfg Config
-	var err error
-	if configPath != "" {
-		cfg, err = LoadFromPath(configPath)
-		if errors.Is(err, os.ErrNotExist) {
-			cfg = DefaultConfig()
-			err = nil
-		}
-	} else {
-		cfg, err = Load()
-	}
+	cfg, err := loadConfigForSave(configPath)
 	if err != nil {
 		return err
 	}
@@ -791,8 +810,57 @@ func SaveProviderSelection(configPath, providerName, model string, lockDefaultPr
 	if saveDefaultModel && strings.TrimSpace(model) != "" {
 		SetProviderDefaultModel(&cfg, providerName, model)
 	}
-	if configPath != "" {
-		return SaveToPath(cfg, configPath)
+	return saveConfigForPath(cfg, configPath)
+}
+
+// SaveProviderSettings persists endpoint, API key / env var, and default model
+// edits made inside the interactive provider popup. Raw Copilot OAuth tokens
+// are intentionally never persisted to disk.
+func SaveProviderSettings(configPath, providerName, baseURL, apiKey, apiKeyEnv, defaultModel string) error {
+	cfg, err := loadConfigForSave(configPath)
+	if err != nil {
+		return err
 	}
-	return Save(cfg)
+
+	name := strings.TrimSpace(providerName)
+	baseURL = strings.TrimSpace(baseURL)
+	apiKey = strings.TrimSpace(apiKey)
+	apiKeyEnv = strings.TrimSpace(apiKeyEnv)
+	defaultModel = strings.TrimSpace(defaultModel)
+
+	switch strings.ToLower(name) {
+	case "ollama":
+		if baseURL != "" {
+			cfg.Provider.Ollama.Host = baseURL
+		}
+		cfg.Provider.Ollama.DefaultModel = defaultModel
+	case "copilot":
+		if apiKeyEnv != "" {
+			cfg.Provider.Copilot.OAuthTokenEnv = apiKeyEnv
+		}
+		cfg.Provider.Copilot.DefaultModel = defaultModel
+	default:
+		if gp := gatewayConfigPtr(&cfg, name); gp != nil {
+			if baseURL != "" {
+				gp.BaseURL = baseURL
+			}
+			gp.APIKey = apiKey
+			gp.APIKeyEnv = apiKeyEnv
+			gp.DefaultModel = defaultModel
+		} else {
+			if cfg.Provider.Custom == nil {
+				cfg.Provider.Custom = make(map[string]GatewayConfig)
+			}
+			g := cfg.Provider.Custom[name]
+			if baseURL != "" {
+				g.BaseURL = baseURL
+			}
+			g.APIKey = apiKey
+			g.APIKeyEnv = apiKeyEnv
+			g.DefaultModel = defaultModel
+			cfg.Provider.Custom[name] = g
+		}
+	}
+
+	return saveConfigForPath(cfg, configPath)
 }

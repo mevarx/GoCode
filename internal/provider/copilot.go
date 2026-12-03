@@ -47,6 +47,7 @@ type CopilotProvider struct {
 	// allowAPIURL is a field so tests can permit a local server.
 	allowAPIURL func(*url.URL) bool
 
+	cfgMu     sync.RWMutex
 	mu        sync.Mutex
 	cachedJWT string
 	cachedAPI string
@@ -77,8 +78,14 @@ func (p *CopilotProvider) Name() string {
 	return "copilot"
 }
 
+func (p *CopilotProvider) snapshotCfg() config.CopilotConfig {
+	p.cfgMu.RLock()
+	defer p.cfgMu.RUnlock()
+	return p.cfg
+}
+
 func (p *CopilotProvider) DefaultModel() string {
-	if m := strings.TrimSpace(p.cfg.DefaultModel); m != "" {
+	if m := strings.TrimSpace(p.snapshotCfg().DefaultModel); m != "" {
 		return m
 	}
 	return "gpt-4.1"
@@ -92,13 +99,52 @@ func (p *CopilotProvider) StatusDetail() string {
 	if p.HasToken() {
 		return "OAuth ready"
 	}
-	return "run gocode auth copilot"
+	return "run gocode auth copilot or configure"
+}
+
+// CurrentSettings exposes the Copilot token env var and default model for the TUI configurator.
+func (p *CopilotProvider) CurrentSettings() ProviderSettings {
+	cfg := p.snapshotCfg()
+	envName := strings.TrimSpace(cfg.OAuthTokenEnv)
+	if envName == "" {
+		envName = "GITHUB_COPILOT_TOKEN"
+	}
+	return ProviderSettings{
+		APIKeyEnv:    envName,
+		DefaultModel: strings.TrimSpace(cfg.DefaultModel),
+		HasBaseURL:   false,
+		NeedsAPIKey:  false,
+		IsCopilot:    true,
+	}
+}
+
+// ApplySettings updates Copilot's token env var, default model, and optional in-session token.
+func (p *CopilotProvider) ApplySettings(s ProviderSettings) error {
+	envName := strings.TrimSpace(s.APIKeyEnv)
+	if envName == "" {
+		envName = "GITHUB_COPILOT_TOKEN"
+	}
+	if tok := strings.TrimSpace(s.APIKey); tok != "" {
+		if err := os.Setenv(envName, tok); err != nil {
+			return fmt.Errorf("failed to set %s: %w", envName, err)
+		}
+	}
+	p.cfgMu.Lock()
+	p.cfg.OAuthTokenEnv = envName
+	p.cfg.DefaultModel = strings.TrimSpace(s.DefaultModel)
+	p.cfgMu.Unlock()
+
+	p.mu.Lock()
+	p.cachedJWT = ""
+	p.expiresAt = time.Time{}
+	p.mu.Unlock()
+	return nil
 }
 
 // oauthToken prefers env var, falls back to file from `gocode auth copilot`.
 func (p *CopilotProvider) oauthToken() string {
-	if p.cfg.OAuthTokenEnv != "" {
-		if token := strings.TrimSpace(os.Getenv(p.cfg.OAuthTokenEnv)); token != "" {
+	if env := p.snapshotCfg().OAuthTokenEnv; env != "" {
+		if token := strings.TrimSpace(os.Getenv(env)); token != "" {
 			return token
 		}
 	}
@@ -115,19 +161,20 @@ func (p *CopilotProvider) HasToken() bool {
 
 // TokenEnvName returns the environment variable this provider reads first.
 func (p *CopilotProvider) TokenEnvName() string {
-	if p.cfg.OAuthTokenEnv != "" {
-		return p.cfg.OAuthTokenEnv
+	if env := p.snapshotCfg().OAuthTokenEnv; env != "" {
+		return env
 	}
 	return "GITHUB_COPILOT_TOKEN"
 }
 
 // applyIntegrationHeaders sets editor headers Copilot requires; requests without them are rejected.
 func (p *CopilotProvider) applyIntegrationHeaders(req *http.Request) {
-	editorVersion := p.cfg.EditorVersion
+	cfg := p.snapshotCfg()
+	editorVersion := cfg.EditorVersion
 	if editorVersion == "" {
 		editorVersion = "vscode/1.111.0"
 	}
-	pluginVersion := p.cfg.EditorPluginVersion
+	pluginVersion := cfg.EditorPluginVersion
 	if pluginVersion == "" {
 		pluginVersion = "copilot-chat/0.40.0"
 	}
@@ -253,8 +300,8 @@ func (p *CopilotProvider) exchangeToken(ctx context.Context, oauthToken string) 
 }
 
 func (p *CopilotProvider) editorVersion() string {
-	if p.cfg.EditorVersion != "" {
-		return p.cfg.EditorVersion
+	if ev := p.snapshotCfg().EditorVersion; ev != "" {
+		return ev
 	}
 	return "vscode/1.111.0"
 }
@@ -263,7 +310,7 @@ func (p *CopilotProvider) editorVersion() string {
 func (p *CopilotProvider) token(ctx context.Context) (string, string, error) {
 	oauthToken := p.oauthToken()
 	if oauthToken == "" {
-		envName := p.cfg.OAuthTokenEnv
+		envName := p.snapshotCfg().OAuthTokenEnv
 		if envName == "" {
 			envName = "GITHUB_COPILOT_TOKEN"
 		}

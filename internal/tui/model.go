@@ -913,7 +913,7 @@ func (m *Model) submitPrompt() tea.Cmd {
 		return tea.Quit
 	}
 
-	if strings.EqualFold(input, "/provider") {
+	if strings.EqualFold(input, "/provider") || strings.EqualFold(input, "/providers") {
 		m.textarea.Reset()
 		m.openProviderPicker()
 		return nil
@@ -926,12 +926,21 @@ func (m *Model) submitPrompt() tea.Cmd {
 			m.openProviderPicker()
 			return nil
 		}
+		provName := strings.TrimPrefix(fields[0], "--")
+		if provName == "" {
+			m.openProviderPicker()
+			return nil
+		}
 		explicitModel := ""
 		if len(fields) > 1 {
 			explicitModel = fields[1]
 		}
+		if m.registry != nil && m.registry.Get(provName) != nil && !m.registry.IsConfigured(provName) {
+			m.openProviderConfigureFor(provName)
+			return nil
+		}
 		lockInitial := !m.providerLocked
-		return m.applyProviderSwitch(fields[0], explicitModel, lockInitial, false)
+		return m.applyProviderSwitch(provName, explicitModel, lockInitial, false)
 	}
 
 	if strings.EqualFold(input, "/orchestrate") || strings.EqualFold(input, "/orch") {

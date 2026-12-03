@@ -124,16 +124,16 @@ func init() {
 			Handle:      handleCommit,
 		},
 		{
-			Name:        "/providers",
-			Description: "List all available providers and their models",
-			Usage:       "/providers",
-			Handle:      handleProviders,
-		},
-		{
 			Name:        "/provider",
-			Description: "Choose or switch active provider mid-session",
+			Description: "Open interactive provider switcher & configurator",
 			Usage:       "/provider [name] [model]",
 			Handle:      handleProvider,
+		},
+		{
+			Name:        "/providers",
+			Description: "Browse & configure all available providers",
+			Usage:       "/providers",
+			Handle:      handleProviders,
 		},
 		{
 			Name:        "/orchestrate",
@@ -427,7 +427,7 @@ func handleProvider(cmdCtx CommandContext, arg string) CommandResult {
 		return CommandResult{Handled: true, Output: fmt.Sprintf("Active Provider: %s (model: %s — use '/provider <name> [model]' to switch)", active, cmdCtx.Session.Model())}
 	}
 	fields := strings.Fields(arg)
-	provName := fields[0]
+	provName := strings.TrimPrefix(fields[0], "--")
 	explicitModel := ""
 	if len(fields) > 1 {
 		explicitModel = fields[1]

@@ -11,12 +11,14 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/mevarx/GoCode/internal/config"
 )
 
 type AnthropicProvider struct {
+	mu     sync.RWMutex
 	name   string
 	cfg    config.GatewayConfig
 	client *http.Client
@@ -42,8 +44,14 @@ func (p *AnthropicProvider) Name() string {
 	return p.name
 }
 
+func (p *AnthropicProvider) snapshotCfg() config.GatewayConfig {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.cfg
+}
+
 func (p *AnthropicProvider) DefaultModel() string {
-	if m := strings.TrimSpace(p.cfg.DefaultModel); m != "" {
+	if m := strings.TrimSpace(p.snapshotCfg().DefaultModel); m != "" {
 		return m
 	}
 	return "claude-sonnet-4-20250514"
@@ -57,18 +65,53 @@ func (p *AnthropicProvider) StatusDetail() string {
 	if p.getAPIKey() != "" {
 		return "API key set"
 	}
-	if p.cfg.APIKeyEnv != "" {
-		return "set " + p.cfg.APIKeyEnv
+	if env := p.snapshotCfg().APIKeyEnv; env != "" {
+		return "set " + env
 	}
 	return "missing API key"
 }
 
-func (p *AnthropicProvider) getAPIKey() string {
-	if p.cfg.APIKey != "" {
-		return p.cfg.APIKey
+// CurrentSettings returns a thread-safe snapshot of editable Anthropic fields.
+func (p *AnthropicProvider) CurrentSettings() ProviderSettings {
+	cfg := p.snapshotCfg()
+	return ProviderSettings{
+		BaseURL:      strings.TrimSpace(cfg.BaseURL),
+		APIKey:       cfg.APIKey,
+		APIKeyEnv:    strings.TrimSpace(cfg.APIKeyEnv),
+		DefaultModel: strings.TrimSpace(cfg.DefaultModel),
+		NeedsAPIKey:  true,
+		HasBaseURL:   true,
 	}
-	if p.cfg.APIKeyEnv != "" {
-		if key := os.Getenv(p.cfg.APIKeyEnv); key != "" {
+}
+
+// ApplySettings validates and applies live Anthropic configuration updates.
+func (p *AnthropicProvider) ApplySettings(s ProviderSettings) error {
+	baseURL := strings.TrimSpace(s.BaseURL)
+	if baseURL != "" {
+		valid, err := validateGatewayBaseURL(baseURL)
+		if err != nil {
+			return err
+		}
+		baseURL = valid
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if baseURL != "" {
+		p.cfg.BaseURL = baseURL
+	}
+	p.cfg.APIKey = strings.TrimSpace(s.APIKey)
+	p.cfg.APIKeyEnv = strings.TrimSpace(s.APIKeyEnv)
+	p.cfg.DefaultModel = strings.TrimSpace(s.DefaultModel)
+	return nil
+}
+
+func (p *AnthropicProvider) getAPIKey() string {
+	cfg := p.snapshotCfg()
+	if cfg.APIKey != "" {
+		return cfg.APIKey
+	}
+	if cfg.APIKeyEnv != "" {
+		if key := os.Getenv(cfg.APIKeyEnv); key != "" {
 			return key
 		}
 	}
@@ -160,7 +203,7 @@ func maxTokensForModel(model string) int {
 }
 
 func (p *AnthropicProvider) Stream(ctx context.Context, model string, history []Message, tools []ToolSpec) (<-chan StreamChunk, error) {
-	baseURL := strings.TrimRight(p.cfg.BaseURL, "/")
+	baseURL := strings.TrimRight(p.snapshotCfg().BaseURL, "/")
 	url := baseURL + "/messages"
 
 	var systemPrompt string
@@ -269,7 +312,7 @@ func (p *AnthropicProvider) Stream(ctx context.Context, model string, history []
 
 	resp, err := p.client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("provider %q unreachable at %s: %w", p.name, p.cfg.BaseURL, err)
+		return nil, fmt.Errorf("provider %q unreachable at %s: %w", p.name, baseURL, err)
 	}
 
 	if resp.StatusCode != http.StatusOK {

@@ -508,8 +508,8 @@ func (m *Model) runPaletteSelection() (Model, tea.Cmd) {
 	}
 	m.closeCommandPalette()
 
-	// /provider opens the guided provider switcher wizard.
-	if item.Name == "/provider" {
+	// /provider or /providers opens the guided provider switcher & configurator popup.
+	if item.Name == "/provider" || item.Name == "/providers" {
 		m.clearCompletion()
 		m.openProviderPicker()
 		return *m, nil

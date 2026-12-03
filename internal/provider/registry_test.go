@@ -5,6 +5,8 @@ import (
 	"errors"
 	"sync"
 	"testing"
+
+	"github.com/mevarx/GoCode/internal/config"
 )
 
 func TestContextWindowDefaults(t *testing.T) {
@@ -164,4 +166,63 @@ func TestProviderMetaPingAndConcurrentRegistry(t *testing.T) {
 		}(i)
 	}
 	wg.Wait()
+}
+
+func TestConfigurableProvidersApplyAndSnapshotSafely(t *testing.T) {
+	gw := NewGatewayProxyProvider("fireworks", config.GatewayConfig{
+		BaseURL:      "https://api.fireworks.ai/inference/v1",
+		APIKeyEnv:    "FIREWORKS_API_KEY",
+		DefaultModel: "accounts/fireworks/models/kimi-k2-thinking",
+	})
+	if gw.IsConfigured() {
+		t.Fatal("expected unconfigured gateway before API key is set (unless FIREWORKS_API_KEY is exported in test env)")
+	}
+	if err := gw.ApplySettings(ProviderSettings{BaseURL: "not-a-url"}); err == nil {
+		t.Fatal("expected invalid BaseURL to fail ApplySettings")
+	}
+	if err := gw.ApplySettings(ProviderSettings{
+		BaseURL:      "https://api.fireworks.ai/inference/v1/",
+		APIKey:       "fw_live_123",
+		APIKeyEnv:    "FIREWORKS_API_KEY",
+		DefaultModel: "accounts/fireworks/models/qwen3",
+	}); err != nil {
+		t.Fatalf("ApplySettings failed: %v", err)
+	}
+	if !gw.IsConfigured() || gw.StatusDetail() != "API key set" || gw.DefaultModel() != "accounts/fireworks/models/qwen3" {
+		t.Fatalf("gateway settings did not update live: configured=%v detail=%q model=%q",
+			gw.IsConfigured(), gw.StatusDetail(), gw.DefaultModel())
+	}
+	if got := gw.CurrentSettings(); got.APIKey != "fw_live_123" || got.BaseURL != "https://api.fireworks.ai/inference/v1" {
+		t.Fatalf("unexpected CurrentSettings: %+v", got)
+	}
+
+	anth := NewAnthropicProvider(config.GatewayConfig{
+		BaseURL:   "https://api.anthropic.com/v1",
+		APIKeyEnv: "TEST_ANTHROPIC_UNSET_KEY",
+	})
+	if err := anth.ApplySettings(ProviderSettings{
+		BaseURL:      "https://api.anthropic.com/v1",
+		APIKey:       "sk-ant-test",
+		APIKeyEnv:    "TEST_ANTHROPIC_UNSET_KEY",
+		DefaultModel: "claude-opus-4-20250514",
+	}); err != nil {
+		t.Fatalf("Anthropic ApplySettings failed: %v", err)
+	}
+	if !anth.IsConfigured() || anth.DefaultModel() != "claude-opus-4-20250514" {
+		t.Fatalf("anthropic settings mismatch: configured=%v model=%q", anth.IsConfigured(), anth.DefaultModel())
+	}
+
+	ol, err := NewOllamaProvider("http://127.0.0.1:11434")
+	if err != nil {
+		t.Fatalf("NewOllamaProvider: %v", err)
+	}
+	if err := ol.ApplySettings(ProviderSettings{
+		BaseURL:      "127.0.0.1:11435",
+		DefaultModel: "qwen3-coder",
+	}); err != nil {
+		t.Fatalf("Ollama ApplySettings failed: %v", err)
+	}
+	if s := ol.CurrentSettings(); s.BaseURL != "http://127.0.0.1:11435" || s.DefaultModel != "qwen3-coder" {
+		t.Fatalf("unexpected Ollama settings: %+v", s)
+	}
 }

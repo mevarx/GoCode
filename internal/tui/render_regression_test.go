@@ -977,3 +977,93 @@ func TestOrchestrationSubagentInspectorIsReadOnlyAndAnimates(t *testing.T) {
 		t.Fatalf("Esc did not exit subagent inspector, still inspecting %q", m.inspectedSubagentID)
 	}
 }
+
+func TestProviderPopupConfiguresUnconfiguredProviderAndPersists(t *testing.T) {
+	restoreTheme(t)
+	t.Setenv("TEST_FW_UNSET_KEY", "")
+	tmpDir := t.TempDir()
+	cfgPath := filepath.Join(tmpDir, "config.toml")
+
+	fw := provider.NewGatewayProxyProvider("fireworks", config.GatewayConfig{
+		BaseURL:      "https://api.fireworks.ai/inference/v1",
+		APIKeyEnv:    "TEST_FW_UNSET_KEY",
+		DefaultModel: "accounts/fireworks/models/kimi-k2-thinking",
+	})
+	reg := provider.NewRegistry()
+	reg.Register(fw)
+	reg.ClearActive()
+
+	m := NewModel("", "", "0.8.5", tmpDir, NewApprovalBridge(), make(chan string, 1), make(chan string, 1), make(chan tea.Msg, 16), make(chan struct{}, 1), nil, testMotion())
+	m.configPath = cfgPath
+	m.registry = reg
+	m = drive(m, tea.WindowSizeMsg{Width: 110, Height: 34})
+
+	// /providers opens the same interactive switcher & configurator popup.
+	m.textarea.SetValue("/providers")
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if !m.overlays.has(overlayProvider) || m.providerWiz.step != providerStepSelect {
+		t.Fatalf("expected /providers to open provider popup, has=%v step=%v", m.overlays.has(overlayProvider), m.providerWiz.step)
+	}
+	listView := stripANSI(m.View().Content)
+	if !strings.Contains(listView, "○ fireworks") || !strings.Contains(listView, "configure") {
+		t.Fatalf("provider popup missing unconfigured indicator/hint:\n%s", listView)
+	}
+
+	// Selecting unconfigured provider with Enter opens providerStepConfigure automatically.
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if m.providerWiz.step != providerStepConfigure {
+		t.Fatalf("step = %v, want providerStepConfigure", m.providerWiz.step)
+	}
+	for _, r := range "fw_test_secret_123" {
+		m = pressKey(m, tea.KeyPressMsg{Code: r, Text: string(r)})
+	}
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if m.providerWiz.step != providerStepPingAsk {
+		t.Fatalf("after saving settings step = %v, want providerStepPingAsk (err=%q)", m.providerWiz.step, m.providerWiz.cfgErr)
+	}
+	if !reg.IsConfigured("fireworks") {
+		t.Fatal("fireworks provider should be configured live after popup save")
+	}
+
+	savedCfg, err := config.LoadFromPath(cfgPath)
+	if err != nil {
+		t.Fatalf("LoadFromPath(%s): %v", cfgPath, err)
+	}
+	if savedCfg.Provider.Fireworks.APIKey != "fw_test_secret_123" {
+		t.Fatalf("persisted fireworks key = %q, want fw_test_secret_123", savedCfg.Provider.Fireworks.APIKey)
+	}
+
+	// Failed ping offers [E] to jump straight back to configure.
+	m = pressKey(m, tea.KeyPressMsg{Code: 'y', Text: "y"})
+	seq := m.providerWiz.pingSeq
+	m = drive(m, providerPingMsg{
+		providerName: "fireworks",
+		seq:          seq,
+		res:          provider.PingResult{Err: errors.New("unauthorized")},
+	})
+	if m.providerWiz.step != providerStepPingResult {
+		t.Fatalf("failed ping step = %v, want providerStepPingResult", m.providerWiz.step)
+	}
+	m = pressKey(m, tea.KeyPressMsg{Code: 'e', Text: "e"})
+	if m.providerWiz.step != providerStepConfigure {
+		t.Fatalf("pressing 'e' from failed ping did not open providerStepConfigure, got %v", m.providerWiz.step)
+	}
+
+	// Esc returns to list; pressing 'c' on configured provider also opens providerStepConfigure.
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyEsc})
+	if m.providerWiz.step != providerStepSelect {
+		t.Fatalf("Esc from configure step = %v, want providerStepSelect", m.providerWiz.step)
+	}
+	m = pressKey(m, tea.KeyPressMsg{Code: 'c', Text: "c"})
+	if m.providerWiz.step != providerStepConfigure {
+		t.Fatalf("pressing 'c' from list did not open providerStepConfigure, got %v", m.providerWiz.step)
+	}
+	m.closeProviderPicker()
+
+	// `/provider --fireworks` strips `--` cleanly when executed as slash command.
+	m.textarea.SetValue("/provider --fireworks")
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if m.providerName != "fireworks" || !m.providerConfigured {
+		t.Fatalf("`/provider --fireworks` did not switch provider cleanly: prov=%q configured=%v", m.providerName, m.providerConfigured)
+	}
+}

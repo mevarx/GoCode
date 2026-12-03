@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
+	"strings"
 	"time"
 )
 
@@ -91,6 +93,37 @@ type ProviderMeta interface {
 	DefaultModel() string
 	IsConfigured() bool
 	StatusDetail() string
+}
+
+// ProviderSettings describes editable runtime settings for a provider so the TUI
+// popup can configure endpoints, keys, env vars, and default models without CLI flags.
+type ProviderSettings struct {
+	BaseURL      string
+	APIKey       string
+	APIKeyEnv    string
+	DefaultModel string
+	NeedsAPIKey  bool
+	HasBaseURL   bool
+	IsCopilot    bool
+}
+
+// ConfigurableProvider lets the TUI inspect and update provider credentials,
+// endpoints, and default models live in-session.
+type ConfigurableProvider interface {
+	CurrentSettings() ProviderSettings
+	ApplySettings(s ProviderSettings) error
+}
+
+func validateGatewayBaseURL(raw string) (string, error) {
+	trimmed := strings.TrimRight(strings.TrimSpace(raw), "/")
+	if trimmed == "" {
+		return "", fmt.Errorf("base URL cannot be empty")
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return "", fmt.Errorf("base URL %q must be a valid http(s) URL", raw)
+	}
+	return trimmed, nil
 }
 
 // PingResult summarizes a live connectivity and model-discovery probe.

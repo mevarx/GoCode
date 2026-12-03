@@ -101,6 +101,14 @@ func (m *Model) updateHelpPopup(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 		if strings.EqualFold(spec.Name, "/help") {
 			return *m, nil
 		}
+		if strings.EqualFold(spec.Name, "/provider") || strings.EqualFold(spec.Name, "/providers") {
+			m.openProviderPicker()
+			return *m, nil
+		}
+		if strings.EqualFold(spec.Name, "/orchestrate") || strings.EqualFold(spec.Name, "/orch") {
+			m.openOrchestrateDialog()
+			return *m, nil
+		}
 		if strings.EqualFold(spec.Name, "/theme") {
 			m.openThemePicker()
 			return *m, nil

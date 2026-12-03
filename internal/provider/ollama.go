@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -31,6 +32,7 @@ const ollamaRequestTimeout = 10 * time.Minute
 const ollamaStreamBuffer = 8 * 1024 * 1024
 
 type OllamaProvider struct {
+	mu           sync.RWMutex
 	base         *url.URL
 	client       *http.Client
 	defaultModel string
@@ -128,13 +130,24 @@ func (o *OllamaProvider) Name() string {
 
 // WithDefaultModel configures the fallback default model for Ollama.
 func (o *OllamaProvider) WithDefaultModel(model string) *OllamaProvider {
+	o.mu.Lock()
 	o.defaultModel = strings.TrimSpace(model)
+	o.mu.Unlock()
 	return o
 }
 
+func (o *OllamaProvider) baseURL() *url.URL {
+	o.mu.RLock()
+	defer o.mu.RUnlock()
+	return o.base
+}
+
 func (o *OllamaProvider) DefaultModel() string {
-	if o.defaultModel != "" {
-		return o.defaultModel
+	o.mu.RLock()
+	m := o.defaultModel
+	o.mu.RUnlock()
+	if m != "" {
+		return m
 	}
 	return "codellama"
 }
@@ -144,10 +157,51 @@ func (o *OllamaProvider) IsConfigured() bool {
 }
 
 func (o *OllamaProvider) StatusDetail() string {
-	if o.base != nil && o.base.Host != "" {
-		return "local · " + o.base.Host
+	if base := o.baseURL(); base != nil && base.Host != "" {
+		return "local · " + base.Host
 	}
 	return "local"
+}
+
+// CurrentSettings returns the editable Ollama host and default model.
+func (o *OllamaProvider) CurrentSettings() ProviderSettings {
+	baseStr := ""
+	if base := o.baseURL(); base != nil {
+		baseStr = base.String()
+	}
+	o.mu.RLock()
+	def := o.defaultModel
+	o.mu.RUnlock()
+	return ProviderSettings{
+		BaseURL:      baseStr,
+		DefaultModel: def,
+		NeedsAPIKey:  false,
+		HasBaseURL:   true,
+	}
+}
+
+// ApplySettings parses the Ollama host URL and updates runtime settings.
+func (o *OllamaProvider) ApplySettings(s ProviderSettings) error {
+	host := strings.TrimSpace(s.BaseURL)
+	var parsed *url.URL
+	if host != "" {
+		hostURL := host
+		if !strings.Contains(hostURL, "://") {
+			hostURL = "http://" + hostURL
+		}
+		u, err := url.Parse(hostURL)
+		if err != nil || u.Host == "" {
+			return fmt.Errorf("invalid ollama host %q", host)
+		}
+		parsed = u
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if parsed != nil {
+		o.base = parsed
+	}
+	o.defaultModel = strings.TrimSpace(s.DefaultModel)
+	return nil
 }
 
 // ollamaUseAuth mirrors the upstream OLLAMA_AUTH switch: unset/empty is false,
@@ -200,10 +254,11 @@ func ollamaAuthToken(challenge string) (string, error) {
 // newRequest builds a request against the configured base URL, signing it when
 // OLLAMA_AUTH is enabled or the host is ollama.com.
 func (o *OllamaProvider) newRequest(ctx context.Context, method, path string, body []byte, accept string) (*http.Request, error) {
-	requestURL := o.base.JoinPath(path)
+	base := o.baseURL()
+	requestURL := base.JoinPath(path)
 
 	var token string
-	if ollamaUseAuth() || o.base.Hostname() == "ollama.com" {
+	if ollamaUseAuth() || base.Hostname() == "ollama.com" {
 		now := strconv.FormatInt(time.Now().Unix(), 10)
 		signed, err := ollamaAuthToken(fmt.Sprintf("%s,%s?ts=%s", method, path, now))
 		if err != nil {

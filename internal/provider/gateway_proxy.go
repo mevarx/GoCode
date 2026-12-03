@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/mevarx/GoCode/internal/config"
@@ -20,6 +21,7 @@ import (
 const maxGatewayErrorBodyBytes = 16 << 10
 
 type GatewayProxyProvider struct {
+	mu     sync.RWMutex
 	name   string
 	cfg    config.GatewayConfig
 	client *http.Client
@@ -49,8 +51,14 @@ func (p *GatewayProxyProvider) Name() string {
 	return p.name
 }
 
+func (p *GatewayProxyProvider) snapshotCfg() config.GatewayConfig {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.cfg
+}
+
 func (p *GatewayProxyProvider) DefaultModel() string {
-	return strings.TrimSpace(p.cfg.DefaultModel)
+	return strings.TrimSpace(p.snapshotCfg().DefaultModel)
 }
 
 func (p *GatewayProxyProvider) IsConfigured() bool {
@@ -64,10 +72,44 @@ func (p *GatewayProxyProvider) StatusDetail() string {
 	if p.name == "omniroute" {
 		return "local gateway"
 	}
-	if p.cfg.APIKeyEnv != "" {
-		return "set " + p.cfg.APIKeyEnv
+	if env := p.snapshotCfg().APIKeyEnv; env != "" {
+		return "set " + env
 	}
 	return "missing API key"
+}
+
+// CurrentSettings returns a thread-safe snapshot of editable gateway fields.
+func (p *GatewayProxyProvider) CurrentSettings() ProviderSettings {
+	cfg := p.snapshotCfg()
+	return ProviderSettings{
+		BaseURL:      strings.TrimSpace(cfg.BaseURL),
+		APIKey:       cfg.APIKey,
+		APIKeyEnv:    strings.TrimSpace(cfg.APIKeyEnv),
+		DefaultModel: strings.TrimSpace(cfg.DefaultModel),
+		NeedsAPIKey:  p.name != "omniroute",
+		HasBaseURL:   true,
+	}
+}
+
+// ApplySettings validates and applies live gateway configuration updates.
+func (p *GatewayProxyProvider) ApplySettings(s ProviderSettings) error {
+	baseURL := strings.TrimSpace(s.BaseURL)
+	if baseURL != "" {
+		valid, err := validateGatewayBaseURL(baseURL)
+		if err != nil {
+			return err
+		}
+		baseURL = valid
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if baseURL != "" {
+		p.cfg.BaseURL = baseURL
+	}
+	p.cfg.APIKey = strings.TrimSpace(s.APIKey)
+	p.cfg.APIKeyEnv = strings.TrimSpace(s.APIKeyEnv)
+	p.cfg.DefaultModel = strings.TrimSpace(s.DefaultModel)
+	return nil
 }
 
 // WithStreamUsage turns on stream_options.include_usage for this provider.
@@ -78,11 +120,12 @@ func (p *GatewayProxyProvider) WithStreamUsage(enabled bool) *GatewayProxyProvid
 }
 
 func (p *GatewayProxyProvider) getAPIKey() string {
-	if p.cfg.APIKey != "" {
-		return p.cfg.APIKey
+	cfg := p.snapshotCfg()
+	if cfg.APIKey != "" {
+		return cfg.APIKey
 	}
-	if p.cfg.APIKeyEnv != "" {
-		if key := os.Getenv(p.cfg.APIKeyEnv); key != "" {
+	if cfg.APIKeyEnv != "" {
+		if key := os.Getenv(cfg.APIKeyEnv); key != "" {
 			return key
 		}
 	}
@@ -103,7 +146,8 @@ func (p *GatewayProxyProvider) Models(ctx context.Context) ([]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
-	url := strings.TrimRight(p.cfg.BaseURL, "/") + "/models"
+	baseURL := strings.TrimRight(p.snapshotCfg().BaseURL, "/")
+	url := baseURL + "/models"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create request for %s: %w", p.name, err)
@@ -113,7 +157,7 @@ func (p *GatewayProxyProvider) Models(ctx context.Context) ([]string, error) {
 
 	resp, err := p.client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("provider %q unreachable at %s: %w", p.name, p.cfg.BaseURL, err)
+		return nil, fmt.Errorf("provider %q unreachable at %s: %w", p.name, baseURL, err)
 	}
 	defer resp.Body.Close()
 
@@ -203,7 +247,8 @@ type openAIStreamChunk struct {
 }
 
 func (p *GatewayProxyProvider) Stream(ctx context.Context, model string, history []Message, tools []ToolSpec) (<-chan StreamChunk, error) {
-	url := strings.TrimRight(p.cfg.BaseURL, "/") + "/chat/completions"
+	baseURL := strings.TrimRight(p.snapshotCfg().BaseURL, "/")
+	url := baseURL + "/chat/completions"
 
 	payload := map[string]interface{}{
 		"model":    model,
@@ -237,7 +282,7 @@ func (p *GatewayProxyProvider) Stream(ctx context.Context, model string, history
 
 	resp, err := p.client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("provider %q unreachable at %s: %w", p.name, p.cfg.BaseURL, err)
+		return nil, fmt.Errorf("provider %q unreachable at %s: %w", p.name, baseURL, err)
 	}
 
 	if resp.StatusCode != http.StatusOK {
