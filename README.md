@@ -24,7 +24,7 @@ Perrin is a single-binary Go AI agent harness for orchestrating tools, multi-pro
 ## Install
 
 ```bash
-npm install -g perrin-cli
+npm install -g perrin
 ```
 
 <details>
@@ -32,8 +32,8 @@ npm install -g perrin-cli
 
 ```bash
 # One-shot without global install
-npx perrin-cli
-bunx perrin-cli
+npx perrin
+bunx perrin
 
 # Go toolchain (Go 1.26.11+)
 go install github.com/mevarx/Perrin/cmd/perrin@latest

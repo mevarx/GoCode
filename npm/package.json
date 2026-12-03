@@ -1,5 +1,5 @@
 {
-    "name":  "perrin-cli",
+    "name":  "perrin",
     "version":  "0.9.0",
     "description":  "Open-source AI agent harness built around Go (Go binary, distributed via npm shim)",
     "license":  "MIT",
@@ -9,8 +9,7 @@
                        "url":  "https://github.com/mevarx/Perrin"
                    },
     "bin":  {
-                "perrin":  "bin/perrin.js",
-                "perrin-cli":  "bin/perrin.js"
+                "perrin":  "bin/perrin.js"
             },
     "os":  [
                "linux",

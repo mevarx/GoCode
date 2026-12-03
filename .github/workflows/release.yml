@@ -41,7 +41,7 @@ jobs:
           node-version: '22'
           registry-url: 'https://registry.npmjs.org'
 
-      - name: Publish npm shim (perrin-cli)
+      - name: Publish npm shim (perrin)
         if: env.NPM_TOKEN != ''
         working-directory: npm
         run: |
