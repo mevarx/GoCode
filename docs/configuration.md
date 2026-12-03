@@ -7,8 +7,7 @@ at load time. For how these settings affect behavior, see
 [providers.md](providers.md); for themes, see [themes.md](themes.md); for the
 hook contract, see [hooks.md](hooks.md).
 
-The **Added** column names the release that introduced a key: `v0.7.5` or
-earlier for existing keys, `Unreleased` for the latest additions.
+The **Added** column names the release that introduced a key (`v0.7.5`, `v0.8.0`, `v0.9.0`, etc.).
 
 - [File locations](#file-locations)
 - [How the file is loaded](#how-the-file-is-loaded)
@@ -60,7 +59,7 @@ defaults and create it when they save.
 4. Validate `[tui] motion` (`auto`, `reduced` or `off`; empty means `auto`;
    anything else is an error).
 5. Validate `[tui] active_theme` (letters, digits, `-`, `_`, `.`; at most 64
-   characters; empty means the default `perrin-dark`). Whether the name
+   characters; empty means the default `oled-mono`). Whether the name
    actually resolves is checked at startup, where an unknown theme logs a
    warning and falls back to the default — see [themes.md](themes.md).
 6. Validate `[permissions] mode` (`normal` or `yolo`, case-insensitive; empty
@@ -83,6 +82,7 @@ Only the sections you change need to appear.
 | Key | Type | Default | Added | Meaning |
 | :-- | :-- | :-- | :-- | :-- |
 | `default` | string | `"ollama"` | v0.7.5 | Provider used when `--provider` is absent and no resumed session names one. |
+| `default_locked` | bool | `false` | v0.9.0 | Records that the user explicitly locked `default` (on initial setup or via `Tab` in `/provider`). |
 | `stream_usage` | bool | `false` | v0.7.5 | Ask OpenAI-compatible gateways to report token usage on the final stream chunk (`stream_options.include_usage`). Parsing usage is always on; this only makes providers that hide it send it. Leave off for gateways that reject unknown request fields. Ignored by the native Anthropic, Copilot and Ollama dialects, which report usage on their own. |
 
 Every provider has a section under `[provider.<name>]`. The model used at startup
@@ -166,8 +166,8 @@ because custom configuration is checked first.
 | `auto_approve` | list of strings | `["file_read"]` | v0.7.5 | Tools that run without a prompt. `deny` always wins over this list. |
 | `deny` | list of strings | `[]` | v0.7.5 | Tools that are permanently blocked. A denied call returns an error result and never executes. Unconditional in every mode, and it outranks hook allows and session grants. |
 | `sensitive_patterns` | list of strings | `[]` | v0.7.5 | Extra file patterns hidden from the file tools and MCP, on top of the built-in sensitive set (`.env*`, SSH keys, `*.pem`, `*.key`, cloud credential files, token files, kubeconfigs). Matched by basename, glob and path suffix. |
-| `mode` | string | `"normal"` | Unreleased | Prompt policy: `normal` prompts for approval-gated calls; `yolo` skips prompts for non-dangerous calls and **refuses dangerous calls without asking**. Validated at load (anything else is an error). `--yolo` overrides it for one run. The deny-list and redaction stay unconditional in every mode; a nothing-blocked `sysadmin` mode is deliberately not offered. |
-| `dangerous_tools` | list of strings | `[]` | Unreleased | Tool names always classified dangerous, on top of the built-in classifier rules (`internal/tools/danger.go`). In `yolo` mode these calls are refused; in `normal` mode the prompt shows the danger warning. |
+| `mode` | string | `"normal"` | v0.8.0 | Prompt policy: `normal` prompts for approval-gated calls; `yolo` skips prompts for non-dangerous calls and **refuses dangerous calls without asking**. Validated at load (anything else is an error). `--yolo` overrides it for one run. The deny-list and redaction stay unconditional in every mode; a nothing-blocked `sysadmin` mode is deliberately not offered. |
+| `dangerous_tools` | list of strings | `[]` | v0.8.0 | Tool names always classified dangerous, on top of the built-in classifier rules (`internal/tools/danger.go`). In `yolo` mode these calls are refused; in `normal` mode the prompt shows the danger warning. |
 
 Tool names are the registered names: `file_read`, `code_search`, `plan`,
 `scratchpad`, `file_write`, `file_patch`, `shell_exec`, and `mcp_<server>_<tool>`
@@ -176,7 +176,7 @@ terminal; see [SECURITY.md](SECURITY.md).
 
 Session grants (`a` in the approval prompt) are remembered in memory keyed by
 session, tool, action, directory and a grant key — the command string for shell
-tools, the canonical exact arguments for everything else (Unreleased). They die with the
+tools, the canonical exact arguments for everything else (v0.8.0). They die with the
 process and never widen to different arguments or commands.
 
 ## `[session]`
@@ -213,7 +213,7 @@ variables (`PATH`, `HOME`, `USERPROFILE`, `SystemRoot`, `TEMP`, `COMSPEC`,
 
 | Key | Type | Default | Added | Meaning |
 | :-- | :-- | :-- | :-- | :-- |
-| `auto_compact` | bool | `true` | v0.7.5 | Summarize older turns before the provider window overflows. Truncation remains the last resort. Unreleased adds a remaining-context backstop (compact when ≤20 000 tokens remain in windows >200 000, or ≤20% otherwise) and persists each compaction as a summary anchor so a resumed session replays the compacted window. |
+| `auto_compact` | bool | `true` | v0.7.5 | Summarize older turns before the provider window overflows. Truncation remains the last resort. v0.8.0 adds a remaining-context backstop (compact when ≤20 000 tokens remain in windows >200 000, or ≤20% otherwise) and persists each compaction as a summary anchor so a resumed session replays the compacted window. |
 | `keep_recent_tokens` | int | `20000` | v0.7.5 | Approximate verbatim tail automatic compaction preserves. Zero or negative uses 20000. Does not affect manual `/compact`, which always keeps two turns. |
 
 The per-model budget override is `[tools] max_context_tokens` (above).
@@ -224,12 +224,12 @@ The per-model budget override is `[tools] max_context_tokens` (above).
 | :-- | :-- | :-- | :-- | :-- |
 | `motion` | string | `"auto"` | v0.7.5 | `auto` follows the terminal's reduced-motion signal (`PERRIN_REDUCED_MOTION` / `REDUCED_MOTION`); `reduced` stops decorative motion; `off` is the strictest. Functional indicators (spinner glyph, elapsed time) degrade to static instead of disappearing. |
 | `smooth_streaming` | bool | `false` | v0.7.5 (default flipped to `false`) | Opt-in pacing of streamed text and tool-argument previews into the transcript. The default renders on arrival; set `true` to pace bursts. Pacing also requires full motion. |
-| `active_theme` | string | `"oled-mono"` | Unreleased | Built-in or user theme name; case-insensitive. Deprecated aliases (`perrin-dark`, `perrin`, `charm`) resolve to `oled-mono`. Validated at load; an unknown name logs a warning at startup and falls back to the default. `PERRIN_THEME=light|dark` overrides it. See [themes.md](themes.md). |
-| `transparent` | bool | `false` | Unreleased | Skip painting the app background so the terminal's own background shows through. |
+| `active_theme` | string | `"oled-mono"` | v0.8.0 (default v0.8.4) | Built-in or user theme name; case-insensitive. Deprecated aliases (`perrin-dark`, `perrin`, `charm`) resolve to `oled-mono`. Validated at load; an unknown name logs a warning at startup and falls back to the default. `PERRIN_THEME=light|dark` overrides it. See [themes.md](themes.md). |
+| `transparent` | bool | `false` | v0.8.0 | Skip painting the app background so the terminal's own background shows through. |
 
 ## `[hooks]`
 
-Added in Unreleased. Each of the 13 hook events maps to an ordered list of hook
+Added in v0.8.0. Each of the 13 hook events maps to an ordered list of hook
 commands; the full wire contract, exit codes and aggregation rules are in
 [hooks.md](hooks.md).
 
@@ -262,6 +262,7 @@ events: `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `PermissionRequest`,
 | `command` | string | — | v0.7.5 | Executable to spawn. A server without a command is skipped. |
 | `args` | list of strings | `[]` | v0.7.5 | Arguments passed verbatim. |
 | `env` | table of strings | `{}` | v0.7.5 | Extra environment variables for the server, applied **after** scrubbing. |
+| `trusted_read_only_tools` | list of strings | `[]` | v0.7.5 | Exact advertised tool names allowed to qualify for per-turn read-only grants and parallel read execution (must also advertise `readOnlyHint`). |
 | `request_timeout_seconds` | int | `0` → 60 | v0.7.5 | Bound on a single JSON-RPC request to this server. Zero or negative uses 60. |
 
 ```toml
@@ -295,8 +296,8 @@ the in-app picker (`Ctrl+T`).
 | `--new` | bool | `false` | v0.7.5 | Start a new session instead of auto-resuming. |
 | `--session` | string | `""` | v0.7.5 | Resume a specific session by ID (wins over workspace scoping; creates it if missing). |
 | `--headless` | bool | `false` | v0.7.5 | Drive the agent over a JSONL protocol on stdin/stdout; no TUI, no prompts. |
-| `--policy` | string | `""` | v0.7.5 | Path to an approval-policy JSON file for headless mode: `{"auto_approve":[…],"deny":[…]}`. Additive Unreleased fields: `"auto_approve_session": true` (never prompt; default off keeps deny-by-default) and `"dangerous_tools": […]`. Without a policy, every approval-gated call is denied. |
-| `--yolo` | bool | `false` | Unreleased | Yolo permission mode for this run (TUI, plain and headless alike): skip prompts for non-dangerous calls; dangerous calls are refused. The deny-list still applies. Overrides `[permissions] mode`. |
+| `--policy` | string | `""` | v0.7.5 | Path to an approval-policy JSON file for headless mode: `{"auto_approve":[…],"deny":[…]}`. Additive v0.8.0 fields: `"auto_approve_session": true` (never prompt; default off keeps deny-by-default) and `"dangerous_tools": […]`. Without a policy, every approval-gated call is denied. |
+| `--yolo` | bool | `false` | v0.8.0 | Yolo permission mode for this run (TUI, plain and headless alike): skip prompts for non-dangerous calls; dangerous calls are refused. The deny-list still applies. Overrides `[permissions] mode`. |
 | `--verbose`, `-v` | bool | `false` | v0.7.5 | Debug logging; also mirrors logs to stderr (persistent flag). |
 | `--version` | — | — | v0.7.5 | Print version, commit and build date. |
 
@@ -322,7 +323,7 @@ the in-app picker (`Ctrl+T`).
 | `NO_COLOR` | Any non-empty value disables colour; it wins over `CLICOLOR_FORCE`. |
 | `CLICOLOR_FORCE` | Any value except empty/`0` forces colour even on a pipe. |
 | `TERM` | `dumb` disables colour and escape-sequence rendering. |
-| `PERRIN_EVENT`, `PERRIN_SESSION_ID`, `PERRIN_CWD`, `PERRIN_PROJECT_DIR`, `CLAUDE_PROJECT_DIR`, `PERRIN_TOOL_NAME`, `PERRIN_TOOL_INPUT_COMMAND`, `PERRIN_TOOL_INPUT_FILE_PATH` | Set by Perrin **for hook child processes only** (Unreleased) — see [hooks.md](hooks.md#what-a-hook-receives). |
+| `PERRIN_EVENT`, `PERRIN_SESSION_ID`, `PERRIN_CWD`, `PERRIN_PROJECT_DIR`, `CLAUDE_PROJECT_DIR`, `PERRIN_TOOL_NAME`, `PERRIN_TOOL_INPUT_COMMAND`, `PERRIN_TOOL_INPUT_FILE_PATH` | Set by Perrin **for hook child processes only** (v0.8.0) — see [hooks.md](hooks.md#what-a-hook-receives). |
 | `OLLAMA_HOST` | Ollama endpoint when `[provider.ollama] host` is empty. Bare hosts mean HTTP (except `ollama.com`, which means HTTPS); `http`/`https` select ports 80/443; a path after the first `/` becomes the URL path; unparsable values fall back to `127.0.0.1:11434`. |
 | `OLLAMA_AUTH` | Non-empty enables ed25519 request signing; unparsable values count as enabled. Requests to `ollama.com` are always signed. |
 | `GITHUB_COPILOT_TOKEN` | GitHub OAuth token for Copilot (unless `oauth_token_env` renames it). The saved token file is used when this is empty. |
@@ -343,7 +344,7 @@ There is no `PERRIN_CONFIG`, `PERRIN_MODEL` or `PERRIN_HOME`; use `--config`,
 | Sessions | `<data>\sessions\sessions.db` (+ `-wal`, `-shm`) | `<data>/sessions/sessions.db` (+ `-wal`, `-shm`) |
 | Logs | `<data>\logs\perrin.log` | `<data>/logs/perrin.log` |
 
-Prompt history (Unreleased) is per workspace: the file name is the first 8 hex chars of
+Prompt history (v0.8.0) is per workspace: the file name is the first 8 hex chars of
 the workspace path's SHA-256, bounded at 200 entries, written `0600`.
 
 `--verbose` also mirrors logs to stderr at debug level. `perrin logs -n 200 -f`
@@ -357,6 +358,7 @@ tails the file without loading it whole.
 
 [provider]
 default = "gemini"        # provider used when --provider is absent
+default_locked = false    # true once locked via /provider wizard (v0.9.0)
 stream_usage = false      # opt-in: stream_options.include_usage for gateways
 
 [provider.ollama]
@@ -385,11 +387,11 @@ api_key_env = "MY_GATEWAY_KEY"
 default_model = "my-model"
 
 [permissions]
-mode = "normal"                      # normal | yolo (Unreleased); --yolo overrides per run
+mode = "normal"                      # normal | yolo (v0.8.0); --yolo overrides per run
 auto_approve = ["file_read", "code_search"]
 deny = []                            # e.g. ["shell_exec"] for a hard boundary
 sensitive_patterns = ["*.vault", "config/prod-*"]
-dangerous_tools = []                 # extra always-dangerous tool names (Unreleased)
+dangerous_tools = []                 # extra always-dangerous tool names (v0.8.0)
 
 [session]
 persist = true
@@ -414,10 +416,10 @@ keep_recent_tokens = 20000           # verbatim tail kept by auto-compaction
 [tui]
 motion = "auto"                      # auto | reduced | off
 smooth_streaming = false             # true opts into paced reveal
-active_theme = "oled-mono"     # built-in or user theme; see themes.md
-transparent = false                  # true: terminal background shows through (Unreleased)
+active_theme = "oled-mono"           # built-in or user theme; see themes.md
+transparent = false                  # true: terminal background shows through (v0.8.0)
 
-# Hook engine (Unreleased) — full contract in hooks.md
+# Hook engine (v0.8.0) — full contract in hooks.md
 [[hooks.PreToolUse]]
 name    = "no-shell"
 matcher = "^shell_exec$"

@@ -1,13 +1,12 @@
 # Providers
 
-Perrin talks to 20 built-in providers plus any number of custom
-OpenAI-compatible endpoints. All of them expose the same three operations to the
-agent — list models, stream a chat completion, report usage when available — so
-switching providers never changes how tools, approvals, or sessions behave.
+Perrin supports **23 built-in providers** (20 OpenAI-compatible gateways plus 3 native dialects) and any number of custom OpenAI-compatible endpoints. All providers expose the same `Provider` interface (`Name`, `Models`, `Stream`), so switching models or delegating across providers never changes how tools, approvals, hooks, or sessions work.
 
+- [Startup & interactive setup](#startup--interactive-setup)
 - [How a provider is selected](#how-a-provider-is-selected)
-- [The 20 built-in providers](#the-20-built-in-providers)
+- [The 23 built-in providers](#the-23-built-in-providers)
 - [Choosing and switching models](#choosing-and-switching-models)
+- [Multi-provider orchestration](#multi-provider-orchestration)
 - [Usage reporting and `stream_usage`](#usage-reporting)
 - [Custom OpenAI-compatible endpoints](#custom-openai-compatible-endpoints)
 - [Authentication flows](#authentication-flows)
@@ -15,16 +14,29 @@ switching providers never changes how tools, approvals, or sessions behave.
 - [Retries and timeouts](#retries-and-timeouts)
 - [Troubleshooting](#troubleshooting)
 
+## Startup & interactive setup
+
+Perrin uses **non-blocking startup**: it performs no network probes when launching. On a fresh install without a locked or configured provider, the TUI opens immediately (`no provider · /provider`).
+
+Run `/provider` (or `/providers`) inside the TUI to open the interactive switcher and configurator:
+
+1. **Select a provider** — browse all registered providers with readiness indicators (`●` active, `✓` configured, `○` unconfigured).
+2. **Configure live** — edit `api_key`, `api_key_env`, `base_url`, and `default_model` inline (`Ctrl+R` toggles key masking) and save directly to `config.toml`.
+3. **Live ping & model discovery** — test reachability, view round-trip latency, and fetch advertised models (`E` jumps back to edit if a ping fails).
+4. **Pick a model & lock defaults** — select the active model for the session, press `Tab` to lock the provider as default (`default_locked = true`), or press `Ctrl+D` to save the selected model as that provider's `default_model`.
+
+Mid-session switching via `/provider [name] [model]` preserves your active conversation history.
+
 ## How a provider is selected
 
 At startup Perrin registers every provider, then activates one:
 
 1. `--provider <name>` wins.
 2. Otherwise a resumed session's stored provider wins.
-3. Otherwise `[provider] default` is used (built-in default: `ollama`).
+3. Otherwise `[provider] default` is used when `default_locked = true` or a valid credential/config is active.
+4. Otherwise startup stays unconfigured until `/provider` is run.
 
-An unknown name is a startup error that lists every registered provider.
-`/provider <name>` performs the same switch in-session.
+An unknown `--provider` name is a startup error that lists every registered provider.
 
 There are three implementation dialects behind the names:
 
@@ -122,11 +134,19 @@ Notes:
 | How | Scope | Behavior |
 | :-- | :-- | :-- |
 | `--provider <name>` / `--model <id>` | one process | Highest precedence at startup. `--model` is **not** validated, so it can name a model the list endpoint does not advertise. |
-| `/providers` | session | Lists every registered provider and the active provider's models. |
-| `/provider <name>` | session | Switches provider (errors with the available list if unknown). The model is not changed; follow with `/model`. |
-| `/model` | session | Shows the active model and the provider's models. |
-| `/model <id>` | session | **Fail-closed**: it asks the provider for its model list and refuses if the list cannot be fetched, is empty, or does not contain the id. |
-| `Ctrl+L` (TUI) | session | Fuzzy model picker across all providers. Refreshes on open (2 s per provider, 3 s overall) while keeping the previous list on screen; a selection sends `/provider` then `/model`. |
+| `/provider`, `/providers` | session + config | Interactive switcher & configurator: edit settings, ping live, pick model, lock default (`Tab`), save default model (`Ctrl+D`). |
+| `/provider <name> [model]` | session | Switches provider (and optionally model) mid-session while keeping conversation history. |
+| `/model` | session | Shows the active model and the provider's models (available in UI menus once a provider is configured). |
+| `/model <id>` | session | **Fail-closed**: asks the provider for its model list and refuses if the list cannot be fetched, is empty, or does not contain the id. |
+| `Ctrl+L` (TUI) | session | Fuzzy model picker across configured providers (available once a provider is configured). |
+
+## Multi-provider orchestration
+
+Use `/orchestrate` (alias `/orch`) to run a **heterogeneous multi-provider workflow**:
+
+- Assign one provider/model as the **Orchestrator** (planning and synthesis) and a separate provider/model for **Worker Subagents** (e.g., Claude Opus planning while DeepSeek or Gemini Flash workers execute tasks).
+- Enabling orchestration registers `delegate_subagent` (single scoped `read_only` or `full` task) and `delegate_parallel` (concurrent fan-out up to `MaxConcurrent`, capped at 6).
+- Press `Ctrl+A` anytime to toggle the read-only subagent inspector and view live tool calls, streamed output, token counts, and elapsed time per worker.
 
 Because `/model` validates against the live list, a gateway that does not
 implement `GET /models` cannot be switched to in-session; set `default_model` in

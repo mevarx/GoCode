@@ -2,7 +2,7 @@
 
 ### v0.9.0 — 2026-12-03
 
-Renamed and repositioned **Perrin** (`github.com/mevarx/Perrin`, `perrin` CLI) as an **AI agent harness built around Go**, with instant non-blocking startup, interactive mid-session provider setup/switching, live `/` command autocomplete, and heterogeneous multi-provider subagent orchestration.
+Renamed and repositioned **Perrin** (`github.com/mevarx/Perrin`, `perrin` CLI) as an **AI agent harness built around Go**, with instant non-blocking startup, interactive mid-session provider setup/switching, live `/` command autocomplete, and heterogeneous multi-provider subagent orchestration. Full notes: `docs/releases/v0.9.0.md`.
 
 - **Rebrand to Perrin (`github.com/mevarx/Perrin`)** — moved entry point to `cmd/perrin/`, updated config/data paths (`~/.config/perrin`, `~/.local/share/perrin`, `%APPDATA%\perrin`, `perrin.log`), `.perrinignore`, `.perrin/AGENTS.md`, `PERRIN_THEME`, `PERRIN_REDUCED_MOTION`, `PERRIN_*` hook variables, `perrin-cli` npm shim, and TUI `PERRIN` hero wordmark & harness identity.
 - **Interactive `/provider` Switch & Configure Popup** — `/provider` and `/providers` open a unified switcher & configurator where users can edit API keys/env vars/base URLs/default models live, save them to `config.toml`, run a live ping test (latency + model discovery), lock the initial default provider (`default_locked`), and select models mid-session without restarting.

@@ -92,7 +92,7 @@ Perrin is designed around modular Go interfaces (`provider.Provider` and `tools.
 ```bash
 # Clone the repository
 git clone https://github.com/mevarx/Perrin.git
-cd perrin
+cd Perrin
 
 # Build binary
 go build -o perrin ./cmd/perrin/
@@ -210,4 +210,4 @@ If you discover a security vulnerability, please **do not open a public issue**.
 
 ---
 
-Thank you for helping build a better, open-source terminal coding experience!
+Thank you for helping build Perrin!

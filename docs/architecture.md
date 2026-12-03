@@ -23,32 +23,32 @@ contract see [hooks.md](hooks.md); for the threat model see
 | Package | Responsibility |
 | :-- | :-- |
 | `cmd/perrin` | Cobra CLI: flags, subcommands (`doctor`, `logs`, `mcp`, `provider`, `auth`, `session`), wiring of config → providers → tools → hooks → loop → front-end; headless JSONL protocol; session-lifecycle hook firing. |
-| `internal/agent` | The engine: turn lifecycle, queued-turn dispatch, provider rounds, steering, tool batches, loop guard (iteration/repeat/signature stops), context budget/truncation/repair/anchored compaction, hook wiring, prompt assembly, slash-command registry, turn metrics, debounced persistence. |
+| `internal/agent` | The engine: turn lifecycle, queued-turn dispatch, multi-provider subagent orchestration (`orchestrator.go`), provider rounds, steering, tool batches, loop guard, context budget/truncation/repair/anchored compaction, hook wiring, prompt assembly, slash-command registry, turn metrics, debounced persistence. |
 | `internal/config` | Platform directories, TOML loading with strict key checking, defaults, base-URL validation, theme-name and permission-mode validation, hook-config normalization, secret-env enumeration. |
 | `internal/eval` | Deterministic, network-free evaluation harness that scripts a provider to exercise tool dispatch, approvals, truncation, compaction and workspace-scoped resume (`make eval`). |
 | `internal/hooks` | hook engine: 13 events, Claude Code-compatible stdin/stdout JSON, exit-code semantics (0/2/49/other), parallel execution with per-hook timeouts, config-order aggregation. See [hooks.md](hooks.md). |
 | `internal/ignore` | `.perrinignore` / `.gitignore` matching (gitignore semantics) and the sensitive-file pattern set. |
 | `internal/mcp` | MCP client and manager: stdio JSON-RPC 2.0, tool discovery/caps, on-demand restart, scrubbed child environment. |
-| `internal/provider` | Provider implementations and registry: OpenAI-compatible gateway proxy, native Anthropic, GitHub Copilot, local Ollama, retry transport, context-window table. |
+| `internal/provider` | Provider implementations and thread-safe registry: OpenAI-compatible gateway proxy (`20` built-ins + custom), native Anthropic, GitHub Copilot, local Ollama, live `PingProvider` diagnostics, `ConfigurableProvider` live updates, retry transport, context-window table. |
 | `internal/pubsub` | generic event bus: `Broker[T]` with lossy, must-deliver and coalescing delivery classes; typed wire vocabulary for process boundaries. |
 | `internal/safetext` | Strips ANSI escapes and control characters from untrusted model/tool text before it reaches a terminal. |
 | `internal/session` | SQLite session store (WAL, owner-only files), workspace-scoped resume queries, summary-anchor replay, transcript export and tool-argument redaction. |
 | `internal/tools` | Tool registry and the seven built-ins, path confinement and sensitive-file/hardlink checks, shell execution, diff previews, the permission service (modes, danger classification, keyed grants, first-answer-wins), per-call hook approvals, secret redaction. |
-| `internal/tui` | Bubble Tea v2 interface: theme system, sidebar/gutter layout, glamour markdown and banded diffs, tool cards, dialogs/badges/toasts, focus model and keymap table, completions and persistent history, shared generation clock and scramble spinner, render cache and coalesced flushing. |
+| `internal/tui` | Bubble Tea v2 interface: theme system, OLED Mono default & Pixel Cat companion, sidebar/gutter layout, interactive `/provider` switcher/configurator (`provider_dialog.go`), live `/` command completion (`slashcomp.go`), `/orchestrate` & `Ctrl+A` subagent inspector (`orchestration.go`), glamour markdown and banded diffs, tool cards, dialogs/toasts, focus/keymap, shared clock and render cache. |
 | `internal/version` | Build version placeholder, injected at link time by releases. |
 
 **`cmd/perrin`** owns process startup and nothing else. It creates the data
 directories, opens the log, loads config (or `--config <path>`), builds the
-provider registry (Ollama plus 17 OpenAI-compatible gateways plus native
-Anthropic, Copilot, and any custom endpoints), opens the session store unless
-`[session] persist = false`, resolves the workspace, resumes a session, builds
-the shared hook runner (`session_hooks.go`) and fires `SessionStart` now /
-`SessionEnd` on every exit path, registers the seven built-in tools and every
-MCP tool, constructs one `AgentLoop`, and hands it to the selected front-end.
-`--headless` wins over `--tui` so a machine-driven process never opens a TUI.
-`--yolo` overrides `[permissions] mode` for the run. It also implements the
-maintenance subcommands, which operate on config or the session database
-directly rather than through the loop.
+provider registry (Ollama plus 20 OpenAI-compatible gateways plus native
+Anthropic, Copilot, and any custom endpoints) without blocking on network probes,
+opens the session store unless `[session] persist = false`, resolves the
+workspace, resumes a session, builds the shared hook runner (`session_hooks.go`)
+and fires `SessionStart` now / `SessionEnd` on every exit path, registers the
+seven built-in tools and every MCP tool, constructs one `AgentLoop`, and hands
+it to the selected front-end. `--headless` wins over `--tui` so a machine-driven
+process never opens a TUI. `--yolo` overrides `[permissions] mode` for the run.
+It also implements the maintenance subcommands, which operate on config or the
+session database directly rather than through the loop.
 
 **`internal/agent`** is the only place turn behavior lives. `RunTurn` accepts one
 line of input, decides whether it is a slash command or a model turn, and runs
@@ -315,6 +315,7 @@ preserved.
 | `EventNotice` | Informational output that is not an error. | `Text` | lossy |
 | `EventError` | Failure the user should see. | `Text` | must-deliver |
 | `EventExit` | A slash command asked the UI to shut down. | `Text` (optional farewell) | must-deliver |
+| `EventSubagentUpdate` | Live status, tool call, or text delta from an orchestrated worker subagent. | `Subagent` (`SubagentEvent`) | lossy |
 | `EventTurnEnd` | Turn finished, successfully or not; exactly once per turn. | `Err`, `Metrics` | must-deliver |
 
 Deltas are stream **frames**, not whole-message snapshots, so they publish
@@ -361,6 +362,18 @@ approval is denied, and no code path can prompt. Invalid input is an error recor
 and a non-zero exit.
 
 ## Harness subsystems
+
+### Multi-provider orchestration
+
+`internal/agent/orchestrator.go` lets the active `AgentLoop` run as an
+Orchestrator on one provider/model while delegating scoped tasks to worker
+subagents on a separate provider/model (`OrchestrationConfig`). Enabling
+orchestration via `/orchestrate` registers `delegate_subagent` (single worker,
+`read_only` or `full` tool scope) and `delegate_parallel` (concurrent fan-out,
+bounded to 1–6 workers) and injects orchestration guidance into the system
+prompt. Subagent tool calls, text deltas, token counts, and completion summaries
+stream over `EventSubagentUpdate` to the TUI's `orchestration.go` topology bar,
+sidebar tree, Conductor Pixel Cat companion, and `Ctrl+A` read-only inspector.
 
 ### Pubsub event bus
 
