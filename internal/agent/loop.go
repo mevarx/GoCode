@@ -71,6 +71,7 @@ const (
 	SubagentDone        SubagentStatus = "done"
 	SubagentError       SubagentStatus = "error"
 	SubagentCanceled    SubagentStatus = "canceled"
+	SubagentInterrupted SubagentStatus = "interrupted"
 	SubagentUnavailable SubagentStatus = "isolation_unavailable"
 )
 
@@ -78,6 +79,7 @@ const (
 // delegated child subagent to the front-end read-only inspector.
 type SubagentEvent struct {
 	ID           string
+	AttemptID    string
 	Role         string
 	Provider     string
 	Model        string
@@ -255,6 +257,7 @@ type AgentLoop struct {
 	workerMu               sync.Mutex
 	reviewMu               sync.Mutex
 	workers                map[string]savedWorker
+	workerEvents           []workerTransition
 	appliedPatches         map[string]string
 	runID                  string
 	recoveredSession       string

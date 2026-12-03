@@ -56,7 +56,7 @@ func TestHeadlessWorkerPatchReviewAndApply(t *testing.T) {
 		}
 		return decodeHeadlessRecords(t, out.String())
 	}
-	var patchID string
+	var patchID, workerID, attemptID string
 	records := run("Delegate this edit.")
 	for _, rec := range records {
 		if rec["type"] != "tool_result" || rec["tool"] != "delegate_subagent" {
@@ -71,8 +71,14 @@ func TestHeadlessWorkerPatchReviewAndApply(t *testing.T) {
 			t.Fatalf("wrong terminal result: %+v", rows[0])
 		}
 		patchID, _ = worker["patch_id"].(string)
+		workerID, _ = worker["id"].(string)
+		attemptID, _ = worker["attempt_id"].(string)
+		revision, _ := worker["input_revision"].(string)
+		if worker["phase"] != "awaiting review" || !strings.HasPrefix(revision, "sha256:") {
+			t.Fatalf("missing worker lifecycle fields: %+v", worker)
+		}
 	}
-	if patchID == "" || countRecords(records, "subagent_update") == 0 {
+	if patchID == "" || workerID == "" || attemptID == "" || countRecords(records, "subagent_update") == 0 {
 		t.Fatalf("worker result and telemetry missing: %+v", records)
 	}
 	checkFile := func(want string) {
@@ -83,7 +89,7 @@ func TestHeadlessWorkerPatchReviewAndApply(t *testing.T) {
 		}
 	}
 	checkFile("before\n")
-	review := run("/worker show " + patchID)
+	review := run("/worker show " + workerID)
 	if len(review) == 0 || !strings.Contains(out.String(), "+after") {
 		t.Fatalf("missing review diff: %+v", review)
 	}
@@ -93,4 +99,28 @@ func TestHeadlessWorkerPatchReviewAndApply(t *testing.T) {
 	loop.Approval.SetPermissions(policy.AutoApprove, nil)
 	run("/worker accept " + patchID)
 	checkFile("after\n")
+	found := false
+	for _, rec := range run("/worker history " + workerID) {
+		if rec["type"] != "tool_result" || rec["tool"] != "worker_history" {
+			continue
+		}
+		data, ok := rec["data"].(map[string]any)
+		if !ok || data["worker_id"] != workerID || data["apply_status"] != "completed" {
+			t.Fatalf("wrong history document: %+v", rec)
+		}
+		history, ok := data["transitions"].([]any)
+		if !ok || len(history) != 3 {
+			t.Fatalf("missing worker transitions: %+v", data)
+		}
+		for i, phase := range []string{"queued", "running", "awaiting review"} {
+			event, ok := history[i].(map[string]any)
+			if !ok || event["phase"] != phase || event["attempt_id"] != attemptID {
+				t.Fatalf("wrong worker transition: %+v", history[i])
+			}
+		}
+		found = true
+	}
+	if !found {
+		t.Fatal("no structured history in headless output")
+	}
 }

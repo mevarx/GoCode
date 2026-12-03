@@ -3,6 +3,7 @@ package agent
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -60,6 +61,22 @@ type workerBaseline struct {
 	files   map[string]*workspaceFile
 	source  string
 	matcher *ignore.SensitiveMatcher
+}
+
+// revision identifies the exact eligible paths, bytes and modes copied to
+// this batch of isolated workers, including dirty files.
+func (b *workerBaseline) revision() string {
+	paths := make([]string, 0, len(b.files))
+	for path := range b.files {
+		paths = append(paths, path)
+	}
+	sort.Strings(paths)
+	hash := sha256.New()
+	for _, path := range paths {
+		state := b.files[path].state()
+		fmt.Fprintf(hash, "%s\x00%04o\x00%s\x00", filepath.ToSlash(path), state.Mode, state.Digest)
+	}
+	return fmt.Sprintf("sha256:%x", hash.Sum(nil))
 }
 
 func workspaceGit(ctx context.Context, root string, input []byte, args ...string) ([]byte, error) {

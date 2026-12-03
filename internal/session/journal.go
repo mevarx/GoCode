@@ -2,6 +2,7 @@ package session
 
 import (
 	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -114,4 +115,45 @@ func (s *SessionStore) lockJournal(scope, key, busy string) (*os.File, error) {
 		return nil, fmt.Errorf("could not lock the journal (%s): %w", busy, err)
 	}
 	return file, nil
+}
+
+// RecordWorkerTransition updates the current worker and appends its lifecycle
+// event together. An empty expected state starts a new worker.
+func (s *SessionStore) RecordWorkerTransition(sessionID, workspace string, worker JournalEntry, expected string, event JournalEntry) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	workspace = normalizeWorkspace(workspace)
+	if expected == "" {
+		_, err = tx.Exec(`
+			INSERT INTO run_journal (session_id, workspace, id, run_id, kind, status, payload)
+			VALUES (?, ?, ?, ?, 'worker', ?, ?)
+		`, sessionID, workspace, worker.ID, worker.RunID, worker.Status, worker.Payload)
+	} else {
+		var result sql.Result
+		result, err = tx.Exec(`
+			UPDATE run_journal SET status = ?, payload = ?
+			WHERE session_id = ? AND workspace = ? AND id = ? AND kind = 'worker' AND status = ?
+		`, worker.Status, worker.Payload, sessionID, workspace, worker.ID, expected)
+		if err == nil {
+			var n int64
+			n, err = result.RowsAffected()
+			if err == nil && n != 1 {
+				return errors.New("worker changed before transition")
+			}
+		}
+	}
+	if err != nil {
+		return err
+	}
+	// The status column keys events by worker ID for a scoped history query.
+	if _, err := tx.Exec(`
+		INSERT INTO run_journal (session_id, workspace, id, run_id, kind, status, payload)
+		VALUES (?, ?, ?, ?, 'worker_event', ?, ?)
+	`, sessionID, workspace, event.ID, event.RunID, event.Status, event.Payload); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

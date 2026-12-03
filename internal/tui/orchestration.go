@@ -620,6 +620,11 @@ func (m *Model) renderSubagentInspector(width, height int) string {
 	out := sv.output.String()
 	if sv.result != nil {
 		out = sv.summary
+		if sv.result.AttemptID != "" {
+			for _, line := range strings.Split(ansi.Wrap("History /worker history "+sv.id, innerW, ""), "\n") {
+				bodyLines = append(bodyLines, lipgloss.NewStyle().Foreground(tk.FgMoreSubtle).Render(line))
+			}
+		}
 		if sv.result.PatchID != "" {
 			bodyLines = append(bodyLines, fmt.Sprintf("Review %d changed files with /worker show %s", len(sv.result.ChangedPaths), sv.result.PatchID))
 		}
