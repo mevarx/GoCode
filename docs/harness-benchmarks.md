@@ -22,6 +22,7 @@ Pin the checkout containing the fixtures to reproduce their inputs. Each fixture
 | Interrupted mutation | `internal/agent:TestRunJournalReopensAfterProcessExit` | Reopen the journal after process exit and check disk contents and retry eligibility. |
 | Partial multi-file write | `internal/agent:TestWorkerPatchRollsBackAfterWriteFailure` | Inject a failure on the second file and check that both files have their original bytes. |
 | Individually passing changes that fail together | `internal/agent:TestIsolatedWorkersUseDirtyBaselineAndCombinedVerification` | Each worker verifies in isolation. The combined result fails compilation and reports the source location. The parent index is preserved. |
+| Live worker controls | `cmd/perrin:TestHeadlessLiveWorkerControls` | Steer one live worker, reject a stale attempt ID, and cancel a sibling after an isolated write. Check the parent turn, preserved patch, and durable control records. |
 | Review and approval from a client | `cmd/perrin:TestHeadlessWorkerPatchReviewAndApply` | The client receives a diff, a denied approval preserves the file, and an allowed approval writes the expected bytes. |
 
 The same-file fixture measured **0 of 2 verified completions** before three-way merging, with no observed integrity failures. The second approval was rejected in both orders at `01b9c2dcd4e4477a451b49d44d5f8eef85045d81`. The fixture now requires **2 of 2 verified completions** and checks that the second approval shows the diff against the current parent.

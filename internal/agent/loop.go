@@ -255,6 +255,8 @@ type AgentLoop struct {
 
 	WorkerSettings         WorkerSettings
 	workerMu               sync.Mutex
+	workerControlMu        sync.Mutex
+	liveWorkers            map[string]*liveWorker
 	reviewMu               sync.Mutex
 	workers                map[string]savedWorker
 	workerEvents           []workerTransition

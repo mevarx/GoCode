@@ -50,6 +50,7 @@ type ChatMessage struct {
 
 type agentChunkMsg struct{ delta string }
 type agentDoneMsg struct{ err error }
+type agentWorkerControlMsg struct{ result agent.WorkerControlResult }
 
 // mascotSettleTTL is how long a terminal mascot pose ("done" / "stumbled")
 // stays visible after a turn ends before relaxing back to "ready".
@@ -706,6 +707,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 
+	case agentWorkerControlMsg:
+		if !msg.result.Accepted {
+			return m, m.showToast(toastWarning, msg.result.Text)
+		}
+		return m, m.showToast(toastInfo, msg.result.Text)
 	case agentSubagentMsg:
 		m.orch.applyEvent(msg.ev, msgNow())
 		if m.orch.activeCount() > 0 && !m.animating && m.decorativeMotion() {
@@ -907,6 +913,10 @@ func (m *Model) submitPrompt() tea.Cmd {
 	m.promptHistory.add(input)
 	m.promptHistory.resetNavigation()
 	m.savePromptHistory()
+
+	if m.sendWorkerControl(input) {
+		return nil
+	}
 
 	switch strings.ToLower(input) {
 	case "exit", "quit", "/exit", "/quit":
@@ -1125,12 +1135,29 @@ func (m *Model) steerPrompt() {
 	m.promptHistory.add(input)
 	m.promptHistory.resetNavigation()
 	m.savePromptHistory()
+	if m.sendWorkerControl(input) {
+		return
+	}
 	m.textarea.Reset()
 	m.queuedSteer++
 	m.reflow()
 	if steerCh := m.steerCh; steerCh != nil {
 		go func() { steerCh <- input }()
 	}
+}
+
+// Live worker commands travel on the input channel but bypass the turn
+// dispatcher. They never become parent steering or occupy a queued turn.
+func (m *Model) sendWorkerControl(input string) bool {
+	if _, ok := agent.ParseWorkerControl(input); !ok {
+		return false
+	}
+	m.textarea.Reset()
+	m.reflow()
+	if inputCh := m.inputCh; inputCh != nil {
+		go func() { inputCh <- input }()
+	}
+	return true
 }
 
 // recallHistory moves through the in-memory prompt history. older=true walks

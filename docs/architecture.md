@@ -345,12 +345,22 @@ measured anything.
 {"type":"user","text":"..."}
 {"type":"steer","text":"..."}
 {"type":"cancel"}
+{"type":"worker_steer","worker_id":"...","attempt_id":"...","text":"..."}
+{"type":"worker_cancel","worker_id":"...","attempt_id":"..."}
 {"type":"exit"}
 ```
 
 A `user` record is accepted into the dispatcher immediately; records that arrive
 during a running turn are queued and run in order. `cancel` raises the
-cancel mark and settles queued prompts. Output records are `delta`, `notice`,
+cancel mark and settles queued prompts. Worker control records target one
+worker during the current turn. The optional `attempt_id` comes from the
+`subagent_update` worker's `AttemptID` field. A `worker_control` reply reports
+the action, worker ID, attempt ID, acceptance, and a message. These requests
+run outside the parent prompt queue and produce no `turn_done` record.
+Accepted requests appear in worker history. Steering takes effect at a later
+worker model round, and cancellation leaves sibling workers running.
+
+Output records also include `delta`, `notice`,
 `tool_start` (with raw `args`), `tool_delta` (`args_so_far`, never executable
 partial JSON), `tool_result` (always `text` and `is_error`), `error`, and
 `turn_done` (with the metrics schema). There is no record for turn start or exit:

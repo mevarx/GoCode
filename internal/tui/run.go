@@ -381,7 +381,7 @@ func runEngineGoroutine(
 	// landing mid-drain is never lost — the executor simply wakes again.
 	work := make(chan struct{}, 1)
 	acceptDone := make(chan struct{})
-	go acceptPromptLoop(ctx, engine, inputCh, work, acceptDone)
+	go acceptPromptLoop(ctx, engine, inputCh, work, outputCh, acceptDone)
 
 	for {
 		// Discard interrupts landing between turns so next turn doesn't consume them.
@@ -446,13 +446,18 @@ func runEngineGoroutine(
 // mid-turn or idle, and wakes the executor. Acceptance is atomic
 // (accept-sequence + enqueue in one critical section), so a Cancel can never
 // slip between the two and lose a prompt.
-func acceptPromptLoop(ctx context.Context, engine *agent.AgentLoop, inputCh <-chan string, work chan<- struct{}, done chan<- struct{}) {
+func acceptPromptLoop(ctx context.Context, engine *agent.AgentLoop, inputCh <-chan string, work chan<- struct{}, outputCh chan<- tea.Msg, done chan<- struct{}) {
 	defer close(done)
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case input := <-inputCh:
+			if req, ok := agent.ParseWorkerControl(input); ok {
+				result := engine.ControlWorker(req)
+				sendMsg(ctx, outputCh, agentWorkerControlMsg{result: result})
+				continue
+			}
 			engine.AcceptTurn(input)
 			select {
 			case work <- struct{}{}:

@@ -40,7 +40,9 @@ type workerTransition struct {
 	InputRevision string                  `json:"input_revision,omitempty"`
 	Checkout      string                  `json:"checkout,omitempty"`
 	ResumedFrom   *workerAttemptReference `json:"resumed_from,omitempty"`
-	Phase         workerPhase             `json:"phase"`
+	Phase         workerPhase             `json:"phase,omitempty"`
+	Control       string                  `json:"control,omitempty"`
+	Guidance      string                  `json:"guidance,omitempty"`
 	At            time.Time               `json:"at"`
 }
 
@@ -99,6 +101,26 @@ func (a *AgentLoop) transitionWorker(worker savedWorker, phase workerPhase, expe
 		return fmt.Errorf("worker %s changed before transition to %s", result.ID, phase)
 	}
 	a.workers[result.ID] = worker
+	a.workerEvents = append(a.workerEvents, event)
+	return nil
+}
+
+func (a *AgentLoop) recordWorkerControl(result WorkerResult, req WorkerControlRequest) error {
+	event := workerTransition{
+		WorkerID: result.ID, AttemptID: result.AttemptID, RunID: result.RunID,
+		At: time.Now().UTC(), Control: req.Action, Guidance: boundedWorkerText(req.Guidance, 3000),
+	}
+	if store := a.journalStore(); store != nil {
+		data, err := json.Marshal(event)
+		if err != nil {
+			return err
+		}
+		return store.PutJournalEntry(a.Session.ID(), a.WorkspaceRoot, session.JournalEntry{
+			ID: session.GenerateID(), RunID: result.RunID, Kind: "worker_event", Status: result.ID, Payload: data,
+		})
+	}
+	a.workerMu.Lock()
+	defer a.workerMu.Unlock()
 	a.workerEvents = append(a.workerEvents, event)
 	return nil
 }

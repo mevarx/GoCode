@@ -240,6 +240,7 @@ func (a *AgentLoop) runWorkers(ctx context.Context, tasks []subagentRequest) []W
 	type target struct {
 		provider provider.Provider
 		err      error
+		live     *liveWorker
 	}
 	targets := make([]target, len(tasks))
 	results := make([]WorkerResult, len(tasks))
@@ -262,9 +263,9 @@ func (a *AgentLoop) runWorkers(ctx context.Context, tasks []subagentRequest) []W
 		if a.Session != nil {
 			result.SessionID = a.Session.ID()
 		}
-		result = a.queueWorkerAttempt(savedWorker{Result: result}, "")
+		result, live := a.queueWorkerAttempt(ctx, savedWorker{Result: result}, "")
 		needsBaseline = needsBaseline || result.Phase == workerQueued && mode == "full"
-		targets[i] = target{provider: p, err: targetErr}
+		targets[i] = target{provider: p, err: targetErr, live: live}
 		results[i] = result
 	}
 
@@ -290,12 +291,14 @@ func (a *AgentLoop) runWorkers(ctx context.Context, tasks []subagentRequest) []W
 		}
 		target := targets[i]
 		wg.Go(func() {
+			defer target.live.cancel()
 			select {
 			case sem <- struct{}{}:
 				defer func() { <-sem }()
-				results[i] = a.runSubagent(ctx, result, baseline, baselineErr, target.provider, target.err)
-			case <-ctx.Done():
-				result.Status, result.Failure = SubagentCanceled, ctx.Err().Error()
+				results[i] = a.runSubagent(target.live, result, baseline, baselineErr, target.provider, target.err)
+			case <-target.live.ctx.Done():
+				a.retireLiveWorker(target.live)
+				result.Status, result.Failure = SubagentCanceled, target.live.ctx.Err().Error()
 				results[i], _ = a.finishWorker(result, nil, 0, 0)
 			}
 		})
@@ -304,17 +307,18 @@ func (a *AgentLoop) runWorkers(ctx context.Context, tasks []subagentRequest) []W
 	return results
 }
 
-func (a *AgentLoop) queueWorkerAttempt(worker savedWorker, expected string) WorkerResult {
+func (a *AgentLoop) queueWorkerAttempt(ctx context.Context, worker savedWorker, expected string) (WorkerResult, *liveWorker) {
 	worker.Result.Status, worker.Result.Phase = SubagentQueued, workerQueued
 	result := worker.Result
 	if err := a.transitionWorker(worker, workerQueued, expected); err != nil {
 		result.Status, result.Phase = SubagentError, workerFailed
 		result.Failure = fmt.Sprintf("Could not record queued worker: %v", err)
 		a.emitWorker(result, SubagentEvent{Status: result.Status, Summary: result.Failure, Result: &result})
-	} else {
-		a.emitWorker(result, SubagentEvent{Status: SubagentQueued})
+		return result, nil
 	}
-	return result
+	live := a.registerLiveWorker(ctx, result)
+	a.emitWorker(result, SubagentEvent{Status: SubagentQueued})
+	return result, live
 }
 
 func (a *AgentLoop) captureWorkerInput(ctx context.Context) (*workerBaseline, error) {
@@ -403,7 +407,8 @@ func (a *AgentLoop) finishWorker(result WorkerResult, patch *workerPatch, elapse
 	return result, err == nil
 }
 
-func (a *AgentLoop) runSubagent(ctx context.Context, result WorkerResult, baseline *workerBaseline, baselineErr error, p provider.Provider, targetErr error) (ret WorkerResult) {
+func (a *AgentLoop) runSubagent(live *liveWorker, result WorkerResult, baseline *workerBaseline, baselineErr error, p provider.Provider, targetErr error) (ret WorkerResult) {
+	ctx := live.ctx
 	started := time.Now()
 	var patch *workerPatch
 	var totalTokens int
@@ -411,6 +416,7 @@ func (a *AgentLoop) runSubagent(ctx context.Context, result WorkerResult, baseli
 	var disposable string
 	result.Status = SubagentError
 	defer func() {
+		a.retireLiveWorker(live)
 		var recorded bool
 		ret, recorded = a.finishWorker(ret, patch, time.Since(started), totalTokens)
 		if disposable != "" && (recorded || result.Phase != workerRunning) {
@@ -452,7 +458,6 @@ func (a *AgentLoop) runSubagent(ctx context.Context, result WorkerResult, baseli
 		return result
 	}
 	result.Phase = workerRunning
-	a.emitWorker(result, SubagentEvent{Status: SubagentThinking})
 
 	childSession := NewSession(model)
 	childSession.SetProvider(providerName)
@@ -490,6 +495,9 @@ func (a *AgentLoop) runSubagent(ctx context.Context, result WorkerResult, baseli
 	var eventError string
 	worker.Observe = func(ev LoopEvent) {
 		switch ev.Kind {
+		case EventTurnStart:
+			a.attachLiveWorker(live, worker)
+			a.emitWorker(result, SubagentEvent{Status: SubagentThinking})
 		case EventDelta:
 			a.emitWorker(result, SubagentEvent{Status: SubagentWorking, Delta: ev.Text})
 		case EventToolStart, EventToolResult:
@@ -505,6 +513,7 @@ func (a *AgentLoop) runSubagent(ctx context.Context, result WorkerResult, baseli
 		case EventError:
 			eventError = ev.Text
 		case EventTurnEnd:
+			a.retireLiveWorker(live)
 			if ev.Metrics != nil {
 				totalTokens = ev.Metrics.PromptTokens + ev.Metrics.CompletionTokens
 			}

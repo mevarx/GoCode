@@ -52,15 +52,16 @@ func (a *AgentLoop) resumeWorker(ctx context.Context, id string) tools.Result {
 	if baseline != nil {
 		attempt.InputRevision = baseline.revision()
 	}
-	attempt = a.queueWorkerAttempt(savedWorker{
+	attempt, live := a.queueWorkerAttempt(ctx, savedWorker{
 		Result: attempt,
 		resumedFrom: &workerAttemptReference{
 			AttemptID: r.AttemptID, RunID: r.RunID, InputRevision: r.InputRevision,
 			Checkout: boundedWorkerText(prior.Checkout, 1024),
 		},
 	}, prior.status)
-	if attempt.Phase == workerQueued {
-		attempt = a.runSubagent(ctx, attempt, baseline, nil, p, nil)
+	if live != nil {
+		defer live.cancel()
+		attempt = a.runSubagent(live, attempt, baseline, nil, p, nil)
 	}
 	text := workerTaskSummary(savedWorker{Result: attempt})
 	result := tools.Result{Output: text, Data: workerResultData(attempt)}

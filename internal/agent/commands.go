@@ -150,8 +150,8 @@ func init() {
 		},
 		{
 			Name:        "/worker",
-			Description: "Inspect or resume workers and review isolated patches",
-			Usage:       "/worker [list|show ID|history ID|resume ID|accept ID|reject ID]",
+			Description: "Inspect, steer, cancel, or resume workers and review their patches",
+			Usage:       "/worker [list|show ID|history ID|steer ID GUIDANCE|cancel ID|resume ID|accept ID|reject ID]",
 			Handle: func(c CommandContext, args string) CommandResult {
 				if c.ReviewWorker == nil {
 					return CommandResult{Handled: true, Error: errors.New("worker review requires a running Perrin session")}
