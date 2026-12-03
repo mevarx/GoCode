@@ -32,17 +32,19 @@ type SessionRecord struct {
 	CreatedAt  time.Time          `json:"created_at"`
 	UpdatedAt  time.Time          `json:"updated_at"`
 	Messages   []provider.Message `json:"messages"`
+	Fork       *SessionFork       `json:"fork,omitempty"`
 }
 
 // SessionSummary holds brief metadata about a session for listing.
 type SessionSummary struct {
-	ID           string    `json:"id"`
-	Title        string    `json:"title"`
-	Provider     string    `json:"provider"`
-	Model        string    `json:"model"`
-	MessageCount int       `json:"message_count"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
+	ID           string       `json:"id"`
+	Title        string       `json:"title"`
+	Provider     string       `json:"provider"`
+	Model        string       `json:"model"`
+	MessageCount int          `json:"message_count"`
+	CreatedAt    time.Time    `json:"created_at"`
+	UpdatedAt    time.Time    `json:"updated_at"`
+	Fork         *SessionFork `json:"fork,omitempty"`
 }
 
 // SessionStore handles session persistence using SQLite.
@@ -141,6 +143,12 @@ func (s *SessionStore) migrate() error {
 		reasoning_content TEXT,
 		created_at DATETIME NOT NULL,
 		FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
+	);
+
+	CREATE TABLE IF NOT EXISTS session_forks (
+		session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+		parent_session_id TEXT NOT NULL,
+		parent_message_id INTEGER NOT NULL
 	);
 
 	CREATE TABLE IF NOT EXISTS run_journal (
@@ -449,18 +457,25 @@ func (s *SessionStore) GetSession(id string) (*SessionRecord, error) {
 // Caller must hold s.mu (read or write).
 func (s *SessionStore) getSessionLocked(id string) (*SessionRecord, error) {
 	row := s.db.QueryRow(`
-		SELECT id, title, provider, model, workspace, scratchpad, summary_message_id, created_at, updated_at
-		FROM sessions
-		WHERE id = ?
+		SELECT s.id, s.title, s.provider, s.model, s.workspace, s.scratchpad, s.summary_message_id, s.created_at, s.updated_at,
+			f.parent_session_id, f.parent_message_id
+		FROM sessions s LEFT JOIN session_forks f ON s.id = f.session_id
+		WHERE s.id = ?
 	`, id)
 
 	var rec SessionRecord
 	var anchor string
-	if err := row.Scan(&rec.ID, &rec.Title, &rec.Provider, &rec.Model, &rec.Workspace, &rec.Scratchpad, &anchor, &rec.CreatedAt, &rec.UpdatedAt); err != nil {
+	var parent sql.NullString
+	var parentMessage sql.NullInt64
+	if err := row.Scan(&rec.ID, &rec.Title, &rec.Provider, &rec.Model, &rec.Workspace, &rec.Scratchpad, &anchor,
+		&rec.CreatedAt, &rec.UpdatedAt, &parent, &parentMessage); err != nil {
 		if err == sql.ErrNoRows {
 			return nil, nil
 		}
 		return nil, fmt.Errorf("failed to get session %s: %w", id, err)
+	}
+	if parent.Valid && parentMessage.Valid {
+		rec.Fork = &SessionFork{SessionID: rec.ID, ParentSessionID: parent.String, ParentMessageID: parentMessage.Int64}
 	}
 
 	rows, err := s.db.Query(`
@@ -594,9 +609,11 @@ func (s *SessionStore) ListSessions(limit int) ([]SessionSummary, error) {
 	}
 
 	query := `
-	SELECT s.id, s.title, s.provider, s.model, s.created_at, s.updated_at, COUNT(m.id) as message_count
+	SELECT s.id, s.title, s.provider, s.model, s.created_at, s.updated_at, COUNT(m.id) as message_count,
+		f.parent_session_id, f.parent_message_id
 	FROM sessions s
 	LEFT JOIN messages m ON s.id = m.session_id
+	LEFT JOIN session_forks f ON s.id = f.session_id
 	GROUP BY s.id
 	ORDER BY s.updated_at DESC
 	LIMIT ?
@@ -610,8 +627,14 @@ func (s *SessionStore) ListSessions(limit int) ([]SessionSummary, error) {
 	var summaries []SessionSummary
 	for rows.Next() {
 		var sum SessionSummary
-		if err := rows.Scan(&sum.ID, &sum.Title, &sum.Provider, &sum.Model, &sum.CreatedAt, &sum.UpdatedAt, &sum.MessageCount); err != nil {
+		var parent sql.NullString
+		var parentMessage sql.NullInt64
+		if err := rows.Scan(&sum.ID, &sum.Title, &sum.Provider, &sum.Model, &sum.CreatedAt, &sum.UpdatedAt, &sum.MessageCount,
+			&parent, &parentMessage); err != nil {
 			return nil, fmt.Errorf("failed to scan session summary: %w", err)
+		}
+		if parent.Valid && parentMessage.Valid {
+			sum.Fork = &SessionFork{SessionID: sum.ID, ParentSessionID: parent.String, ParentMessageID: parentMessage.Int64}
 		}
 		summaries = append(summaries, sum)
 	}

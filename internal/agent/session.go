@@ -28,6 +28,7 @@ type Session struct {
 	// (tool results, turn end, abort) flush synchronously via FlushMessages.
 	persistQueue []provider.Message
 	persistTimer *time.Timer
+	persistMu    sync.Mutex
 	mu           sync.RWMutex
 }
 
@@ -128,8 +129,11 @@ func (s *Session) AddMessage(msg provider.Message) {
 
 // flushPersist drains the queued messages to the store in order. It is called
 // by the debounce timer and by FlushMessages; the queue swap under mu means
-// concurrent callers never double-write or reorder. DB writes run unlocked.
+// concurrent callers never double-write or reorder. Track in-flight writes
+// so a synchronous flush can wait for a previous background flush.
 func (s *Session) flushPersist() {
+	s.persistMu.Lock()
+	defer s.persistMu.Unlock()
 	s.mu.Lock()
 	queue := s.persistQueue
 	s.persistQueue = nil
@@ -244,6 +248,19 @@ func (s *Session) LoadMessages(msgs []provider.Message) {
 	defer s.mu.Unlock()
 	s.messages = make([]provider.Message, len(msgs))
 	copy(s.messages, msgs)
+}
+
+// restoreRecord replaces the live conversation with a saved session. The
+// caller flushes the previous session before loading the record.
+func (s *Session) restoreRecord(rec *session.SessionRecord) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.id != rec.ID {
+		s.modifiedFiles = make(map[string]bool)
+	}
+	s.id, s.providerName, s.model = rec.ID, rec.Provider, rec.Model
+	s.scratchpad = rec.Scratchpad
+	s.messages = append([]provider.Message(nil), rec.Messages...)
 }
 
 // SetSystemMessage makes content the session's only system message, replacing

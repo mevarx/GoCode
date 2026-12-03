@@ -463,6 +463,7 @@ func (a *AgentLoop) executeTurn(ctx context.Context, input string) (err error) {
 	// Only an EXECUTING turn resets them: a queued or cancel-on-entry call
 	// must never clear the grants of the turn that is actually running.
 	if a.Approval != nil && !a.isChildAgent {
+		a.Approval.SetSessionID(a.Session.ID())
 		a.Approval.BeginTurn()
 		// The gate classifies danger and normalizes grant paths against the
 		// loop's workspace; install it on every turn so a --workdir change
@@ -524,6 +525,9 @@ func (a *AgentLoop) executeTurn(ctx context.Context, input string) (err error) {
 	}
 	if res := a.handleSlashCommand(ctx, input); res.Handled {
 		m.slashCommand = true
+		if a.Approval != nil && !a.isChildAgent {
+			a.Approval.SetSessionID(a.Session.ID())
+		}
 		if res.Exit {
 			if res.Output != "" {
 				a.emit(LoopEvent{Kind: EventExit, Text: res.Output})
@@ -534,6 +538,8 @@ func (a *AgentLoop) executeTurn(ctx context.Context, input string) (err error) {
 		}
 		if res.Error != nil {
 			a.emit(LoopEvent{Kind: EventError, Text: res.Error.Error()})
+		} else if res.Tool != "" {
+			a.emit(LoopEvent{Kind: EventToolResult, Tool: res.Tool, Text: res.Output, Data: res.Data})
 		} else if res.Output != "" {
 			a.emit(LoopEvent{Kind: EventNotice, Text: res.Output})
 		}

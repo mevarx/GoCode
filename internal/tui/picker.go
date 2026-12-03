@@ -35,6 +35,7 @@ type SessionItem struct {
 	Model     string
 	UpdatedAt time.Time
 	Messages  int
+	ForkFrom  string
 }
 
 func (s SessionItem) Title() string {
@@ -52,6 +53,9 @@ func (s SessionItem) Description() string {
 	}
 	if name := strings.Trim(strings.TrimSpace(s.Provider)+"/"+strings.TrimSpace(s.Model), "/"); name != "" {
 		parts = append(parts, name)
+	}
+	if s.ForkFrom != "" {
+		parts = append(parts, "fork of "+sessionIDShort(s.ForkFrom))
 	}
 	return strings.Join(parts, " · ")
 }

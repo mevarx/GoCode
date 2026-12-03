@@ -3,6 +3,7 @@ package agent
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -52,6 +53,8 @@ type CommandResult struct {
 	Output  string
 	Error   error
 	Exit    bool
+	Tool    string
+	Data    json.RawMessage
 }
 
 // CommandSpec is one entry in the slash-command registry: the metadata the
@@ -118,6 +121,12 @@ func init() {
 			Description: "Resume session by ID",
 			Usage:       "/resume <id>",
 			Handle:      handleResume,
+		},
+		{
+			Name:        "/fork",
+			Description: "Create a saved branch at an assistant reply",
+			Usage:       "/fork [message_id | points [before_id]]",
+			Handle:      handleFork,
 		},
 		{
 			Name:        "/commit",
@@ -409,8 +418,12 @@ func handleSessions(cmdCtx CommandContext, arg string) CommandResult {
 		if sum.ID == cmdCtx.Session.ID() {
 			marker = "* "
 		}
-		sb.WriteString(fmt.Sprintf("%s%-24s | %-10s | %-12s | %2d msgs | %s\n",
-			marker, sum.ID, sum.Provider, sum.Model, sum.MessageCount, sum.UpdatedAt.Local().Format("Jan 02 15:04")))
+		fmt.Fprintf(&sb, "%s%-24s | %-10s | %-12s | %2d msgs | %s",
+			marker, sum.ID, sum.Provider, sum.Model, sum.MessageCount, sum.UpdatedAt.Local().Format("Jan 02 15:04"))
+		if sum.Fork != nil {
+			fmt.Fprintf(&sb, " | fork of %s at message %d", sum.Fork.ParentSessionID, sum.Fork.ParentMessageID)
+		}
+		sb.WriteByte('\n')
 	}
 	sb.WriteString(strings.Repeat("─", 65))
 	sb.WriteString("\nResume a session with: /sessions <id> or /resume <id>")
@@ -553,15 +566,15 @@ func resumeSession(cmdCtx CommandContext, sessionID string) CommandResult {
 	if st == nil {
 		return CommandResult{Handled: true, Output: "Session store is not enabled."}
 	}
+	cmdCtx.Session.FlushMessages()
 	rec, err := st.GetSession(sessionID)
 	if err != nil || rec == nil {
 		return CommandResult{Handled: true, Output: fmt.Sprintf("Session %q not found.", sessionID)}
 	}
-	cmdCtx.Session.SetID(rec.ID)
-	cmdCtx.Session.SetProvider(rec.Provider)
-	cmdCtx.Session.SetModel(rec.Model)
-	cmdCtx.Session.SetScratchpad(rec.Scratchpad)
-	cmdCtx.Session.LoadMessages(rec.Messages)
+	if cmdCtx.Session.ID() != rec.ID && cmdCtx.Plan != nil {
+		cmdCtx.Plan.Replace(nil)
+	}
+	cmdCtx.Session.restoreRecord(rec)
 	if rec.Provider != "" {
 		_ = cmdCtx.Registry.Switch(rec.Provider)
 	}
