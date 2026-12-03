@@ -662,6 +662,11 @@ func (g *ApprovalGate) prepareCall(ctx context.Context, tool Tool, args json.Raw
 		return stop(Result{Error: fmt.Sprintf("execution of tool %q is denied by permissions configuration", toolName)})
 	}
 
+	scoped, singleApproval := tool.(ApprovalScopedTool)
+	if singleApproval {
+		tool = scoped.NewApprovalInvocation()
+	}
+
 	danger, reason := g.classify(toolName, args)
 
 	// 2. Mode: yolo skips prompts for safe calls and REFUSES dangerous ones
@@ -711,7 +716,7 @@ func (g *ApprovalGate) prepareCall(ctx context.Context, tool Tool, args json.Raw
 	// so validation and audit output are identical to a prompted call, and
 	// the result says so instead of bypassing silently.
 	key := g.keyFor(sessionID, toolName, action, args)
-	if g.hasGrant(key) {
+	if !singleApproval && g.hasGrant(key) {
 		if _, err := g.previewFor(ctx, tool, args); err != nil {
 			return stop(Result{Error: fmt.Sprintf("preview error: %v", err)})
 		}
@@ -758,7 +763,7 @@ func (g *ApprovalGate) prepareCall(ctx context.Context, tool Tool, args json.Raw
 		g.notifyDecision(toolName, true, true)
 		return executeClosure(tool, args), nil
 	}
-	if g.hasGrant(key) {
+	if !singleApproval && g.hasGrant(key) {
 		g.grantedNotification(toolName)
 		g.notifyDecision(toolName, true, false)
 		return func(ctx context.Context) (Result, error) {
@@ -800,7 +805,9 @@ func (g *ApprovalGate) prepareCall(ctx context.Context, tool Tool, args json.Raw
 	case ApprovalGrantExact:
 		// The grant key is recomputed from the SERVER-stored final args
 		// (possibly edited by the gate's own edit pass) — never a client echo.
-		g.addGrant(g.keyFor(sessionID, toolName, action, finalArgs))
+		if !singleApproval {
+			g.addGrant(g.keyFor(sessionID, toolName, action, finalArgs))
+		}
 		g.notifyDecision(toolName, true, false)
 		return executeClosure(tool, finalArgs), nil
 

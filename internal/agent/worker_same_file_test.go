@@ -8,8 +8,6 @@ import (
 	"github.com/mevarx/Perrin/internal/tools"
 )
 
-// This fixture characterizes the whole-file conflict on main. Once disjoint
-// edits can merge, require both approvals to succeed and both changes to land.
 func TestWorkerPatchesDisjointEditsInSameFile(t *testing.T) {
 	const (
 		header = "first=old\n"
@@ -87,9 +85,13 @@ func TestWorkerPatchesDisjointEditsInSameFile(t *testing.T) {
 			}
 			want := strings.Replace(dirty, order[0]+"=old", order[0]+"=new", 1)
 			workerTestRead(t, root, "config.txt", want)
-			if result := accept(order[1]); !result.IsError || !strings.Contains(result.Text, "changed since the worker baseline") {
-				t.Fatalf("expected whole-file conflict on second approval, got %+v", result)
+			if result := accept(order[1]); result.IsError {
+				t.Fatalf("second approval failed: %s", result.Text)
+			} else if strings.Contains(result.Diff, "+"+order[0]+"=new") ||
+				!strings.Contains(result.Diff, "+"+order[1]+"=new") {
+				t.Fatalf("expected diff against the current parent, got %s", result.Diff)
 			}
+			want = strings.Replace(want, order[1]+"=old", order[1]+"=new", 1)
 			workerTestRead(t, root, "config.txt", want)
 			workerTestRead(t, root, "user.txt", "unstaged\n")
 			workerTestRead(t, root, "notes.txt", "untracked\n")

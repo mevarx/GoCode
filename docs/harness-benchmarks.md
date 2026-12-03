@@ -16,12 +16,14 @@ Pin the checkout containing the fixtures to reproduce their inputs. Each fixture
 | --- | --- | --- |
 | Ambiguous edit and stale approval | `internal/tools:TestUniquePatchTargets`, `TestUniquePatchRetryAndFreshPreview` | Ambiguous inputs and stale previews preserve the file. A precise retry changes only the second handler. |
 | Disjoint workers editing a dirty file | `internal/agent:TestWorkerPatchesDisjointEditsInSameFile` | Check both acceptance orders, exact file contents after each decision, unrelated dirty files, and Git index entries. |
+| Worker patch conflicts and stale approval | `internal/agent:TestWorkerPatchConflictRemainsReviewable`, `TestWorkerApprovalRejectsChangesAfterEffectivePreview` | Check that text overlaps and concurrent binary changes leave every file intact. Edit the parent during the prompt and require a fresh approval. |
+| Interrupted worker apply | `internal/agent:TestWorkerApplyRecoversPartialEffectivePatch` | Exit after the first write, then check rollback to the effective parent bytes, preservation of the index, and a successful approved retry. Diverged files require manual review. |
 | Interrupted mutation | `internal/agent:TestRunJournalReopensAfterProcessExit` | Reopen the journal after process exit and check disk contents and retry eligibility. |
 | Partial multi-file write | `internal/agent:TestWorkerPatchRollsBackAfterWriteFailure` | Inject a failure on the second file and check that both files have their original bytes. |
 | Individually passing changes that fail together | `internal/agent:TestIsolatedWorkersUseDirtyBaselineAndCombinedVerification` | Each worker verifies in isolation. The combined result fails compilation and reports the source location. The parent index is preserved. |
 | Review and approval from a client | `cmd/perrin:TestHeadlessWorkerPatchReviewAndApply` | The client receives a diff, a denied approval preserves the file, and an allowed approval writes the expected bytes. |
 
-The same-file fixture is a characterization of Perrin main at `01b9c2dcd4e4477a451b49d44d5f8eef85045d81`. In both orders, the first edit lands and the second is rejected as a whole-file conflict. That is **0 of 2 verified completions** for the intended task of landing both edits, with **0 of 2 integrity failures**. A green test here means the baseline behavior was reproduced. When merge support lands, require both edits to land in either order with the same integrity checks.
+The same-file fixture measured **0 of 2 verified completions** before three-way merging, with no observed integrity failures. The second approval was rejected in both orders at `01b9c2dcd4e4477a451b49d44d5f8eef85045d81`. The fixture now requires **2 of 2 verified completions** and checks that the second approval shows the diff against the current parent.
 
 Cross-file semantic rename and flaky-verification recovery are planned scenarios. Add them when they have independently verifiable fixtures.
 

@@ -81,7 +81,7 @@ func (a *AgentLoop) recordToolMutation(intent tools.MutationIntent) (func(string
 	return a.claimMutation(session.GenerateID(), "tool", intent)
 }
 
-func (a *AgentLoop) claimMutation(id, kind string, intent tools.MutationIntent) (func(string) error, error) {
+func (a *AgentLoop) claimMutation(id, kind string, intent any) (func(string) error, error) {
 	store := a.journalStore()
 	if store == nil {
 		return func(string) error { return nil }, nil
@@ -111,13 +111,23 @@ func (a *AgentLoop) recoverRunJournal(store *session.SessionStore) error {
 	if err != nil {
 		return err
 	}
+	var applyLock *os.File
 	for _, entry := range entries {
-		var intent tools.MutationIntent
+		var intent workerApplyIntent
 		if err := json.Unmarshal(entry.Payload, &intent); err != nil {
 			return fmt.Errorf("read operation %s: %w", entry.ID, err)
 		}
 		status := "outcome unknown"
-		if len(intent.Files) > 0 {
+		if entry.Kind == "apply" && len(intent.Rollback) > 0 {
+			if applyLock == nil {
+				applyLock, err = store.LockWorkerApply(workspace)
+				if err != nil {
+					return err
+				}
+				defer applyLock.Close()
+			}
+			status = a.recoverWorkerApply(intent)
+		} else if len(intent.Files) > 0 {
 			status = reconcileFiles(workspace, intent.Files)
 		}
 		if err := store.FinishJournalEntry(sessionID, workspace, entry.ID, "pending", status); err != nil {
@@ -147,9 +157,10 @@ func (a *AgentLoop) reportRecoveredMutations(addToHistory bool) {
 		return
 	}
 	var notices []string
+	var retryTool, retryWorker bool
 	for _, entry := range entries {
 		switch entry.Status {
-		case "recovered applied", "recovered unchanged", "outcome unknown":
+		case "recovered applied", "recovered unchanged", "recovered rolled back", "outcome unknown":
 			var intent tools.MutationIntent
 			if json.Unmarshal(entry.Payload, &intent) != nil {
 				continue
@@ -159,11 +170,19 @@ func (a *AgentLoop) reportRecoveredMutations(addToHistory bool) {
 				detail += " — " + intent.Summary
 			}
 			notices = append(notices, detail)
+			retryTool = retryTool || entry.Kind == "tool" && entry.Status == "outcome unknown"
+			retryWorker = retryWorker || entry.Kind == "apply" && (entry.Status == "recovered unchanged" || entry.Status == "recovered rolled back")
 		}
 	}
 	if len(notices) > 0 {
 		text := "Interrupted operations: " + strings.Join(notices, "\n")
-		a.emit(LoopEvent{Kind: EventNotice, Text: text + "\nUse /recover retry ID to authorize a fresh attempt after reviewing the current state."})
+		if retryTool {
+			text += "\nUse /recover retry ID to authorize a fresh tool attempt after review."
+		}
+		if retryWorker {
+			text += "\nUse /worker show ID to review a recovered patch before accepting again."
+		}
+		a.emit(LoopEvent{Kind: EventNotice, Text: text})
 		if addToHistory {
 			a.Session.AddMessage(provider.Message{Role: "user", Content: "[Perrin recovery] " + text +
 				"\nAsk the user for an explicit decision before retrying any uncertain operation."})
