@@ -89,10 +89,31 @@ func TestWorkerApprovalRejectsChangesAfterEffectivePreview(t *testing.T) {
 	gate.OnPresentChoice = func(_ string, _ json.RawMessage, _ string) (tools.ApprovalChoice, error) {
 		return tools.ApprovalOnce, nil
 	}
-	if result := workerReviewResult(t, engine, "/worker accept "+id); result.IsError {
-		t.Fatalf("fresh approval failed: %+v", result)
+	// A prepared call must keep its own snapshot when another call to the
+	// same registered tool is approved before either one executes.
+	tool := &workerPatchTool{loop: engine, apply: true}
+	args, err := json.Marshal(map[string]string{"patch_id": id})
+	if err != nil {
+		t.Fatal(err)
 	}
-	workerTestRead(t, root, "fixture.txt", strings.Replace(edited, "bottom=old", "bottom=worker", 1))
+	first, err := gate.PrepareWithID(t.Context(), tool, args, "first")
+	if err != nil {
+		t.Fatal(err)
+	}
+	newer := strings.Replace(edited, "top=late", "top=newer", 1)
+	workerTestWrite(t, root, "fixture.txt", newer)
+	second, err := gate.PrepareWithID(t.Context(), tool, args, "second")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result, err := first(t.Context()); err != nil || !strings.Contains(result.Error, "fresh approval") {
+		t.Fatalf("first call lost its preview: %+v, %v", result, err)
+	}
+	workerTestRead(t, root, "fixture.txt", newer)
+	if result, err := second(t.Context()); err != nil || result.Error != "" {
+		t.Fatalf("fresh approval failed: %+v, %v", result, err)
+	}
+	workerTestRead(t, root, "fixture.txt", strings.Replace(newer, "bottom=old", "bottom=worker", 1))
 }
 
 func TestWorkerPatchConflictRemainsReviewable(t *testing.T) {
