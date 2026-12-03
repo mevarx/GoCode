@@ -138,7 +138,7 @@ func describeWorkerSchemaMismatch(err error) *WorkerResultError {
 // number arithmetic. Tiny JSON numbers can otherwise describe huge integers.
 func checkWorkerJSONLimits(value any, depth int) error {
 	if depth > maxWorkerJSONDepth {
-		return fmt.Errorf("JSON nesting exceeds %d levels.", maxWorkerJSONDepth)
+		return fmt.Errorf("JSON nesting exceeds %d levels", maxWorkerJSONDepth)
 	}
 	switch v := value.(type) {
 	case map[string]any:
@@ -156,12 +156,12 @@ func checkWorkerJSONLimits(value any, depth int) error {
 	case json.Number:
 		number := string(v)
 		if len(number) > 256 {
-			return errors.New("JSON number exceeds the precision limit.")
+			return errors.New("JSON number exceeds the precision limit")
 		}
 		if idx := strings.IndexAny(number, "eE"); idx >= 0 {
 			exp, err := strconv.Atoi(number[idx+1:])
 			if err != nil || exp < -1024 || exp > 1024 {
-				return errors.New("JSON number exceeds the exponent limit.")
+				return errors.New("JSON number exceeds the exponent limit")
 			}
 		}
 	}
