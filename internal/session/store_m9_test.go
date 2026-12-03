@@ -4,7 +4,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/mevarx/GoCode/internal/provider"
+	"github.com/mevarx/Perrin/internal/provider"
 )
 
 // replay reads from the summary anchor onward, the summary row is

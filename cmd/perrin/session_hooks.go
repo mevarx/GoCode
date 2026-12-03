@@ -5,8 +5,8 @@ import (
 	"log/slog"
 	"strings"
 
-	"github.com/mevarx/GoCode/internal/config"
-	"github.com/mevarx/GoCode/internal/hooks"
+	"github.com/mevarx/Perrin/internal/config"
+	"github.com/mevarx/Perrin/internal/hooks"
 )
 
 // session lifecycle hooks: SessionStart fires

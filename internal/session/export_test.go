@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mevarx/GoCode/internal/provider"
+	"github.com/mevarx/Perrin/internal/provider"
 )
 
 func sampleRecord() *SessionRecord {

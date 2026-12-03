@@ -11,7 +11,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/mevarx/GoCode/internal/tools"
+	"github.com/mevarx/Perrin/internal/tools"
 )
 
 // --- helpers --------------------------------------------------------------

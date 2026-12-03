@@ -1,6 +1,6 @@
 # Providers
 
-GoCode talks to 20 built-in providers plus any number of custom
+Perrin talks to 20 built-in providers plus any number of custom
 OpenAI-compatible endpoints. All of them expose the same three operations to the
 agent — list models, stream a chat completion, report usage when available — so
 switching providers never changes how tools, approvals, or sessions behave.
@@ -17,7 +17,7 @@ switching providers never changes how tools, approvals, or sessions behave.
 
 ## How a provider is selected
 
-At startup GoCode registers every provider, then activates one:
+At startup Perrin registers every provider, then activates one:
 
 1. `--provider <name>` wins.
 2. Otherwise a resumed session's stored provider wins.
@@ -101,7 +101,7 @@ Notes:
 | Provider | `--provider` | Endpoint | Default model | Credential |
 | :-- | :-- | :-- | :-- | :-- |
 | Anthropic Claude | `anthropic` | `https://api.anthropic.com/v1/messages` | `claude-sonnet-5-5` | `ANTHROPIC_API_KEY` |
-| GitHub Copilot | `copilot` | API base from token exchange (normally `https://api.githubcopilot.com`) | `gpt-4.1` | GitHub OAuth token (`GITHUB_COPILOT_TOKEN` or `gocode auth copilot`) |
+| GitHub Copilot | `copilot` | API base from token exchange (normally `https://api.githubcopilot.com`) | `gpt-4.1` | GitHub OAuth token (`GITHUB_COPILOT_TOKEN` or `perrin auth copilot`) |
 | Ollama (local) | `ollama` | `http://127.0.0.1:11434` | first installed model, else `codellama` | none |
 
 - **Anthropic** speaks the Messages API directly: the system prompt is sent as the
@@ -114,7 +114,7 @@ Notes:
   `Editor-Version`, `Editor-Plugin-Version`, `User-Agent` and
   `Copilot-Integration-Id` headers, without which GitHub rejects them.
 - **Ollama** is a stdlib-only client with no upstream module. When
-  `default_model` is empty at startup, GoCode asks `/api/tags` (3-second bound)
+  `default_model` is empty at startup, Perrin asks `/api/tags` (3-second bound)
   and takes the first model.
 
 ## Choosing and switching models
@@ -163,16 +163,16 @@ provider-reported.
 ## Custom OpenAI-compatible endpoints
 
 ```bash
-gocode provider add my-gateway \
+perrin provider add my-gateway \
   --base-url https://gateway.internal/v1 \
   --api-key-env MY_GATEWAY_KEY \
   --model my-model
 
 export MY_GATEWAY_KEY="your-key"
-gocode --provider my-gateway
+perrin --provider my-gateway
 
-gocode provider list
-gocode provider remove my-gateway
+perrin provider list
+perrin provider remove my-gateway
 ```
 
 `provider add` is an upsert: re-running it with the same name replaces the entry.
@@ -197,10 +197,10 @@ built-in name takes precedence over the built-in (validated endpoints only).
 
 ### GitHub Copilot: OAuth device flow
 
-`gocode auth copilot` requires an OAuth App client id:
+`perrin auth copilot` requires an OAuth App client id:
 
 ```bash
-gocode auth copilot --client-id <your-oauth-app-client-id>
+perrin auth copilot --client-id <your-oauth-app-client-id>
 ```
 
 It requests a device code (scope `read:user`), prints the verification URL and
@@ -219,9 +219,9 @@ the streaming request retries **once** with a new token, so a mid-session expiry
 recovers instead of failing every remaining turn. The exchange's API base is
 untrusted input: it must be HTTPS, port-free, without credentials/query/fragment,
 on `api.githubcopilot.com`, `*.githubcopilot.com`, `api.github.com` or
-`*.github.com`, otherwise GoCode refuses to send the token there.
+`*.github.com`, otherwise Perrin refuses to send the token there.
 
-`gocode doctor` reports whether a token exists and whether the exchange succeeds.
+`perrin doctor` reports whether a token exists and whether the exchange succeeds.
 
 ### Ollama: optional ed25519 signing
 
@@ -245,10 +245,10 @@ works without pasting a key, as long as that key file exists.
 
 ```bash
 # 1. Authorize once (client id from your GitHub OAuth App)
-gocode auth copilot --client-id <your-oauth-app-client-id>
+perrin auth copilot --client-id <your-oauth-app-client-id>
 
 # 2. Run
-gocode --provider copilot
+perrin --provider copilot
 ```
 
 ```toml
@@ -263,7 +263,7 @@ editor_plugin_version = "copilot-chat/0.40.0"
 ```
 
 ```bash
-gocode doctor          # ✓ copilot reachable (default: gpt-4.1, N models)
+perrin doctor          # ✓ copilot reachable (default: gpt-4.1, N models)
 ```
 
 The account needs an active Copilot subscription; the exchange returns an empty
@@ -272,7 +272,7 @@ token or `403` otherwise. If GitHub changes its editor requirements, update
 
 ### Hermes Agent
 
-Hermes Agent exposes an OpenAI-compatible API on loopback. GoCode's `hermes`
+Hermes Agent exposes an OpenAI-compatible API on loopback. Perrin's `hermes`
 provider defaults to it:
 
 ```toml
@@ -287,12 +287,12 @@ default_model = "hermes-agent"
 
 ```bash
 export HERMES_API_SERVER_KEY="your-server-key"
-gocode --provider hermes
+perrin --provider hermes
 ```
 
 Loopback HTTP is allowed by the URL validator. If your server listens on a
 different port or path, change `base_url` — it must still end at the API root
-(GoCode appends `/chat/completions` and `/models`). Use `/providers` or `/model`
+(Perrin appends `/chat/completions` and `/models`). Use `/providers` or `/model`
 to see which model ids the server advertises.
 
 ### llama.cpp (`llama-server`)
@@ -304,15 +304,15 @@ to see which model ids the server advertises.
 llama-server -m model.gguf --host 127.0.0.1 --port 8080
 
 # Terminal 2
-gocode provider add llamacpp \
+perrin provider add llamacpp \
   --base-url http://127.0.0.1:8080/v1 \
   --model local-model
 
-gocode --provider llamacpp
+perrin --provider llamacpp
 ```
 
 No API key is needed. If you start the server with `--api-key`, add
-`--api-key-env LLAMACPP_KEY` and export it; GoCode sends it as a bearer token.
+`--api-key-env LLAMACPP_KEY` and export it; Perrin sends it as a bearer token.
 
 Two practical notes:
 
@@ -328,17 +328,17 @@ Zen exposes an OpenAI-compatible Chat Completions surface under
 `https://opencode.ai/zen/v1`:
 
 ```bash
-gocode provider add opencode-zen \
+perrin provider add opencode-zen \
   --base-url https://opencode.ai/zen/v1 \
   --api-key-env OPENCODE_API_KEY \
   --model deepseek-v4-flash
 
 export OPENCODE_API_KEY="your-key"
-gocode --provider opencode-zen
+perrin --provider opencode-zen
 ```
 
 Only models Zen serves on the **Chat Completions** endpoint work through a custom
-gateway, because GoCode's proxy always posts to `{base_url}/chat/completions`.
+gateway, because Perrin's proxy always posts to `{base_url}/chat/completions`.
 Zen also exposes `/responses` and `/messages` endpoints for some models; those
 are not reachable through the gateway proxy. Check the endpoint column in Zen's
 model catalog and pick a chat-completions model, then use `/model` to switch among
@@ -371,12 +371,12 @@ answer.
 
 | Symptom | Likely cause | Fix |
 | :-- | :-- | :-- |
-| `unknown provider "x", available: [...]` | Typo, or a custom provider that failed to load | `gocode provider list` |
-| `no response received from provider` notice | Missing/invalid key, or a model that returned nothing | Check the key variable, run `gocode doctor`, try `/provider` |
+| `unknown provider "x", available: [...]` | Typo, or a custom provider that failed to load | `perrin provider list` |
+| `no response received from provider` notice | Missing/invalid key, or a model that returned nothing | Check the key variable, run `perrin doctor`, try `/provider` |
 | `model "x" is not available on y` | `/model` validation against the live list | Use an advertised id, or set `default_model` and launch with `--model` |
 | `provider returned a non-SSE 200 response` | Endpoint is not a streaming chat API, or a proxy rewrote the response | Point `base_url` at the API root, not a web UI |
 | `base URL must use HTTPS unless it targets localhost` | Plain HTTP to a non-loopback host | Use HTTPS, or a loopback tunnel |
-| `copilot rejected the GitHub token` | Expired token or no Copilot subscription | Re-run `gocode auth copilot` |
+| `copilot rejected the GitHub token` | Expired token or no Copilot subscription | Re-run `perrin auth copilot` |
 | `token exchange returned an untrusted API base URL` | Exchange response pointed outside GitHub-owned hosts | Refused by design; check the network/proxy |
 | `[Context overflow …]` notices | Prompt exceeded the model window | Let auto-compaction run, lower `keep_recent_tokens`, or raise `max_context_tokens` only if the model really supports it |
 | Gateway rejects requests after enabling `stream_usage` | Strict gateway refusing `stream_options` | Set `stream_usage = false` |

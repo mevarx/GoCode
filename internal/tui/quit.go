@@ -50,7 +50,7 @@ func (m Model) updateQuit(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 func (m *Model) renderQuitDialog() string {
 	width := max(30, min(70, m.width-2))
 	var b strings.Builder
-	b.WriteString("Quit GoCode?")
+	b.WriteString("Quit Perrin?")
 	if m.streaming {
 		warn := lipgloss.NewStyle().Foreground(activeTheme.Tokens.WarningSubtle).Render
 		b.WriteString("\n" + warn("A turn is still running and will be cut off."))

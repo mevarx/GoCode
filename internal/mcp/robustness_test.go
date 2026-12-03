@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mevarx/GoCode/internal/config"
-	"github.com/mevarx/GoCode/internal/tools"
+	"github.com/mevarx/Perrin/internal/config"
+	"github.com/mevarx/Perrin/internal/tools"
 )
 
 // fakeServerConfig builds a config that spawns the current test binary as the
@@ -126,7 +126,7 @@ func TestManager_RestartFailureReturnsClearError(t *testing.T) {
 
 	// Point the server at a command that cannot be started so the restart fails.
 	mgr.AddServer("fake", config.MCPServerConfig{
-		Command: "gocode-mcp-command-that-does-not-exist-8f2a",
+		Command: "perrin-mcp-command-that-does-not-exist-8f2a",
 	})
 
 	tool := reg.Get("mcp_fake_echo")

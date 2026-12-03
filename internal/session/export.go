@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mevarx/GoCode/internal/provider"
-	"github.com/mevarx/GoCode/internal/tools"
+	"github.com/mevarx/Perrin/internal/provider"
+	"github.com/mevarx/Perrin/internal/tools"
 )
 
 // ExportFormat specifies the target serialization format for a session.

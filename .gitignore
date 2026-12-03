@@ -1,5 +1,5 @@
 /bin/
-/gocode
+/perrin
 *.exe
 *.exe~
 .env

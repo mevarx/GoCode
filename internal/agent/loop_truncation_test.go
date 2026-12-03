@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mevarx/GoCode/internal/provider"
+	"github.com/mevarx/Perrin/internal/provider"
 )
 
 // scriptedProvider replays a fixed chunk sequence, letting a test shape exactly

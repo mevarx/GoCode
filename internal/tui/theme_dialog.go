@@ -10,7 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
-	"github.com/mevarx/GoCode/internal/config"
+	"github.com/mevarx/Perrin/internal/config"
 )
 
 // Theme dialogs: a picker that previews live while
@@ -99,10 +99,10 @@ func (m Model) updateThemePicker(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 		var cmd tea.Cmd
 		if sel, ok := m.themePicker.SelectedItem().(themeItem); ok {
 			if err := m.ApplyTheme(sel.name); err != nil {
-				m.addMessage(ChatMessage{Role: RoleError, Label: "GoCode", Content: "Theme failed: " + err.Error()})
+				m.addMessage(ChatMessage{Role: RoleError, Label: "Perrin", Content: "Theme failed: " + err.Error()})
 				cmd = m.showToast(toastError, "Theme failed: "+err.Error())
 			} else if err := m.persistActiveTheme(sel.name); err != nil {
-				m.addMessage(ChatMessage{Role: RoleError, Label: "GoCode", Content: "Theme not saved: " + err.Error()})
+				m.addMessage(ChatMessage{Role: RoleError, Label: "Perrin", Content: "Theme not saved: " + err.Error()})
 				cmd = m.showToast(toastError, "Theme not saved: "+err.Error())
 			} else {
 				cmd = m.showToast(toastSuccess, "Theme saved: "+sel.name)

@@ -14,7 +14,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/mevarx/GoCode/internal/config"
+	"github.com/mevarx/Perrin/internal/config"
 )
 
 // themesDir is where user themes live: <config dir>/themes.

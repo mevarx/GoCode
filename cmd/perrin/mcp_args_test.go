@@ -2,7 +2,7 @@ package main
 
 import "testing"
 
-// Server commands take their own flags, so cobra must not parse them; GoCode's flags precede the server name.
+// Server commands take their own flags, so cobra must not parse them; Perrin's flags precede the server name.
 func TestSplitMCPAddArgs(t *testing.T) {
 	cases := []struct {
 		name       string

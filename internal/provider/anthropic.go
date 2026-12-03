@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mevarx/GoCode/internal/config"
+	"github.com/mevarx/Perrin/internal/config"
 )
 
 type AnthropicProvider struct {

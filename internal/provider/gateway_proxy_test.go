@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mevarx/GoCode/internal/config"
+	"github.com/mevarx/Perrin/internal/config"
 )
 
 func TestGatewayProxyProvider_Models(t *testing.T) {

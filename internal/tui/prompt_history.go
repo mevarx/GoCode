@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/mevarx/GoCode/internal/config"
+	"github.com/mevarx/Perrin/internal/config"
 )
 
 // promptHistoryLimit bounds the recall list; a session that submits thousands

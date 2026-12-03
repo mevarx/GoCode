@@ -252,7 +252,7 @@ func TestBuiltinSpotTokensMatchVisualSpec(t *testing.T) {
 }
 
 func TestThemeNameMatchingIsCaseInsensitiveWithAlias(t *testing.T) {
-	for _, name := range []string{"oled-mono", "OLED-Mono", " OLED-MONO ", "gocode-dark", "gocode", "charm"} {
+	for _, name := range []string{"oled-mono", "OLED-Mono", " OLED-MONO ", "perrin-dark", "perrin", "charm"} {
 		th, err := ResolveTheme(name)
 		if err != nil {
 			t.Fatalf("ResolveTheme(%q): %v", name, err)

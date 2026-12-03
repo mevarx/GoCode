@@ -10,15 +10,15 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/mevarx/GoCode/internal/agent"
-	"github.com/mevarx/GoCode/internal/config"
-	"github.com/mevarx/GoCode/internal/provider"
-	"github.com/mevarx/GoCode/internal/tools"
+	"github.com/mevarx/Perrin/internal/agent"
+	"github.com/mevarx/Perrin/internal/config"
+	"github.com/mevarx/Perrin/internal/provider"
+	"github.com/mevarx/Perrin/internal/tools"
 )
 
 func TestClippedToolOutputDoesNotLeakBackground(t *testing.T) {
 	m := drive(newTestModel(nil), tea.WindowSizeMsg{Width: 80, Height: 25})
-	item := m.renderChatItem(ChatMessage{Role: RoleTool, Label: "GoCode", Content: "Active Provider: ollama\nAvailable Providers: " + strings.Repeat("provider, ", 30)}, false)
+	item := m.renderChatItem(ChatMessage{Role: RoleTool, Label: "Perrin", Content: "Active Provider: ollama\nAvailable Providers: " + strings.Repeat("provider, ", 30)}, false)
 	last := strings.Split(item, "\n")[2]
 	if !strings.Contains(last, "\x1b[") {
 		t.Fatalf("fixture lost its style: %q", last)
@@ -31,11 +31,11 @@ func TestClippedToolOutputDoesNotLeakBackground(t *testing.T) {
 func TestHorizontalTranscriptScrollUsesStyledCells(t *testing.T) {
 	m := drive(newTestModel(nil), tea.WindowSizeMsg{Width: 80, Height: 25})
 	m.hOffset = map[int]int{0: 5}
-	msg := ChatMessage{Role: RoleError, Label: "GoCode", Content: "long error: 日🙂abc " + strings.Repeat("tail ", 30)}
+	msg := ChatMessage{Role: RoleError, Label: "Perrin", Content: "long error: 日🙂abc " + strings.Repeat("tail ", 30)}
 	base := stripANSI(m.renderMessage(msg))
-	// The prefix before GoCode is two cells; five cells into the line lands on 'o'.
+	// The prefix before Perrin is two cells; five cells into the line lands on 'r'.
 	got := m.renderChatItemView(0, msg, false)
-	if !strings.HasPrefix(stripANSI(got), "  ode: long error:") || !strings.Contains(got, "\x1b[") {
+	if !strings.HasPrefix(stripANSI(got), "  rin: long error:") || !strings.Contains(got, "\x1b[") {
 		t.Fatalf("horizontal scroll did not preserve text/style: base=%q got=%q", base, got)
 	}
 	if lipgloss.Width(got) > m.chatContentWidth() {
@@ -57,10 +57,10 @@ func TestRenderedFooterShowsTranscriptKeysAndCompletion(t *testing.T) {
 	}
 }
 
-func TestGoCodeReportsWrapInsteadOfHidingProviderNames(t *testing.T) {
+func TestPerrinReportsWrapInsteadOfHidingProviderNames(t *testing.T) {
 	for _, isError := range []bool{false, true} {
 		m := drive(newTestModel(nil), tea.WindowSizeMsg{Width: 80, Height: 25})
-		m = drive(m, agentToolMsg{name: "GoCode", isError: isError,
+		m = drive(m, agentToolMsg{name: "Perrin", isError: isError,
 			result: "Available providers: " + strings.Repeat("another-provider, ", 8) + "opencode-go"})
 		if got := stripANSI(m.View().Content); !strings.Contains(got, "opencode-go") {
 			t.Errorf("the last provider is clipped (error=%t): %q", isError, got)
@@ -119,8 +119,8 @@ func TestPromptAndTranscriptRepaintOnThemePreview(t *testing.T) {
 	if !strings.Contains(prompt, sgrFg(activeTheme.Tokens.FgSubtle)) || strings.Contains(prompt, "\x1b[40m") {
 		t.Errorf("prompt still uses the default black textarea colors: %q", prompt)
 	}
-	if !strings.Contains(stripANSI(prompt), "::: Ask GoCode anything") {
-		t.Error("framed composer missing GoCode prompt")
+	if !strings.Contains(stripANSI(prompt), "::: Ask Perrin anything") {
+		t.Error("framed composer missing Perrin prompt")
 	}
 }
 
@@ -336,7 +336,7 @@ func TestClearClsAndResetCommands(t *testing.T) {
 	restoreTheme(t)
 	m := drive(newTestModel(nil), tea.WindowSizeMsg{Width: 100, Height: 30})
 	m.addMessage(ChatMessage{Role: RoleUser, Label: "You", Content: "hello"})
-	m.addMessage(ChatMessage{Role: RoleAssistant, Label: "GoCode", Content: "world"})
+	m.addMessage(ChatMessage{Role: RoleAssistant, Label: "Perrin", Content: "world"})
 
 	// /cls clears the TUI screen only without sending to inputCh.
 	m.textarea.SetValue("/cls")
@@ -365,7 +365,7 @@ func TestClearClsAndResetCommands(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("/clear did not send /clear to inputCh")
 	}
-	m = drive(m, agentToolMsg{name: "GoCode", result: "Session history cleared."})
+	m = drive(m, agentToolMsg{name: "Perrin", result: "Session history cleared."})
 	if len(m.messages) != 0 {
 		t.Fatalf("/clear appended follow-up notice: %+v", m.messages)
 	}
@@ -519,7 +519,7 @@ func TestWideLayoutEdgesAlignFlushWithStatusBar(t *testing.T) {
 	restoreTheme(t)
 	for _, sz := range []struct{ w, h int }{{120, 30}, {140, 40}, {160, 44}} {
 		m := drive(newTestModel(nil), tea.WindowSizeMsg{Width: sz.w, Height: sz.h})
-		m.workspaceRoot = "GoCode"
+		m.workspaceRoot = "Perrin"
 		lines := strings.Split(stripANSI(m.View().Content), "\n")
 		if len(lines) != sz.h {
 			t.Fatalf("%dx%d: rendered height = %d, want %d", sz.w, sz.h, len(lines), sz.h)
@@ -535,7 +535,7 @@ func TestWideLayoutEdgesAlignFlushWithStatusBar(t *testing.T) {
 
 func TestSidebarRendersOneWordmark(t *testing.T) {
 	m := drive(newTestModel(nil), tea.WindowSizeMsg{Width: 140, Height: 40})
-	if got := strings.Count(stripANSI(m.renderSidebar(31, 33)), "GoCode"); got != 1 {
+	if got := strings.Count(stripANSI(m.renderSidebar(31, 33)), "Perrin"); got != 1 {
 		t.Fatalf("sidebar repeats its wordmark %d times", got)
 	}
 }

@@ -18,14 +18,14 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/mevarx/GoCode/internal/agent"
-	"github.com/mevarx/GoCode/internal/config"
-	"github.com/mevarx/GoCode/internal/ignore"
-	"github.com/mevarx/GoCode/internal/mcp"
-	"github.com/mevarx/GoCode/internal/provider"
-	"github.com/mevarx/GoCode/internal/session"
-	"github.com/mevarx/GoCode/internal/tools"
-	"github.com/mevarx/GoCode/internal/tui"
+	"github.com/mevarx/Perrin/internal/agent"
+	"github.com/mevarx/Perrin/internal/config"
+	"github.com/mevarx/Perrin/internal/ignore"
+	"github.com/mevarx/Perrin/internal/mcp"
+	"github.com/mevarx/Perrin/internal/provider"
+	"github.com/mevarx/Perrin/internal/session"
+	"github.com/mevarx/Perrin/internal/tools"
+	"github.com/mevarx/Perrin/internal/tui"
 )
 
 var (
@@ -53,9 +53,9 @@ var (
 
 func main() {
 	rootCmd := &cobra.Command{
-		Use:   "gocode",
-		Short: "GoCode — Terminal coding agent",
-		Long:  "A Go-native terminal coding agent. Local-first, provider-agnostic, approval-gated.",
+		Use:   "perrin",
+		Short: "Perrin — AI agent harness built around Go",
+		Long:  "Perrin is a Go-native AI agent harness. Local-first, provider-agnostic, approval-gated, multi-agent capable.",
 		RunE:  runAgent,
 	}
 
@@ -90,7 +90,7 @@ func main() {
 		Short: "Add or update an MCP server configuration",
 		Args:  cobra.MinimumNArgs(2),
 		RunE:  runMCPAdd,
-		// Server commands take their own flags, so disable parsing; `--` still ends GoCode's flags.
+		// Server commands take their own flags, so disable parsing; `--` still ends Perrin's flags.
 		DisableFlagParsing: true,
 	}
 
@@ -115,7 +115,7 @@ func main() {
 
 	logsCmd := &cobra.Command{
 		Use:   "logs",
-		Short: "View or follow GoCode application logs",
+		Short: "View or follow Perrin application logs",
 		RunE:  runLogs,
 	}
 	logsCmd.Flags().IntVarP(&flagTail, "tail", "n", 50, "Number of lines to show from the end of the log")
@@ -570,7 +570,7 @@ func mcpServerNames(cfg config.Config) []string {
 }
 
 func runMCPAdd(cmd *cobra.Command, args []string) error {
-	// Flag parsing is off, so extract GoCode's flags by hand.
+	// Flag parsing is off, so extract Perrin's flags by hand.
 	rest, configPath := splitMCPAddArgs(args)
 	if configPath != "" {
 		flagConfig = configPath
@@ -603,7 +603,7 @@ func runMCPAdd(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-// splitMCPAddArgs separates GoCode's flags (before the server name) from the server command; `--` ends GoCode's section.
+// splitMCPAddArgs separates Perrin's flags (before the server name) from the server command; `--` ends Perrin's section.
 func splitMCPAddArgs(args []string) (serverArgs []string, configPath string) {
 	// Split off the post-`--` section first; it can appear anywhere.
 	head := args
@@ -696,7 +696,7 @@ func runMCPList(cmd *cobra.Command, args []string) error {
 
 	if len(cfg.MCP.Servers) == 0 {
 		fmt.Println("No MCP servers configured.")
-		fmt.Println("Add one with: gocode mcp add <name> <command> [args...]")
+		fmt.Println("Add one with: perrin mcp add <name> <command> [args...]")
 		return nil
 	}
 
@@ -848,7 +848,7 @@ func runDoctor(cmd *cobra.Command, args []string) error {
 	}
 
 	ctx := context.Background()
-	fmt.Println("GoCode Doctor — Diagnostic Health Check")
+	fmt.Println("Perrin Doctor — Diagnostic Health Check")
 	fmt.Println("──────────────────────────────────────────")
 
 	for _, warning := range config.InlineAPIKeyWarnings(cfg) {
@@ -960,7 +960,7 @@ func sessionStorageWarning(path string) string {
 // copilotDoctorLine renders the `doctor` status line; it asks the provider so reported state matches actual auth.
 func copilotDoctorLine(cp *provider.CopilotProvider, ctx context.Context, defaultModel string) string {
 	if !cp.HasToken() {
-		return fmt.Sprintf("⚠ %-14s no GitHub OAuth token (run `gocode auth copilot`, or set $%s)", "copilot", cp.TokenEnvName())
+		return fmt.Sprintf("⚠ %-14s no GitHub OAuth token (run `perrin auth copilot`, or set $%s)", "copilot", cp.TokenEnvName())
 	}
 	models, err := cp.Models(ctx)
 	if err != nil {

@@ -2,7 +2,7 @@
 //
 // Tokens are the semantic roles every theme is expressed in; the named palette
 // below is plain colour data (names to hex). The token list and derivation rules
-// are design data; the implementation is original GoCode code.
+// are design data; the implementation is original Perrin code.
 package tui
 
 import (

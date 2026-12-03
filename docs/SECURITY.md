@@ -15,7 +15,7 @@ unverified and run it locally before a release:
 go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 ```
 
-A finding is only actionable if it is *reachable* from GoCode code. Unreachable
+A finding is only actionable if it is *reachable* from Perrin code. Unreachable
 advisories are recorded here as accepted, with the reason.
 
 ## Toolchain floors
@@ -36,7 +36,7 @@ those findings in `govulncheck ./...`.
 (`GO-2025-4251`, `GO-2025-3824`, `GO-2025-3695`, `GO-2025-3689`, `GO-2025-3582`,
 `GO-2025-3559`, `GO-2025-3558`, `GO-2025-3557`) has `introduced: 0` and no fixed
 version, so no module upgrade can clear them; bumping the module was never a
-remediation. GoCode now talks to the Ollama HTTP API through a minimal client in
+remediation. Perrin now talks to the Ollama HTTP API through a minimal client in
 `internal/provider/ollama.go` built only on the standard library, and no upstream
 Ollama package is imported or linked.
 
@@ -46,7 +46,7 @@ The client surface is deliberately small and auditable:
   as newline-delimited JSON with a bounded scanner buffer. Non-2xx responses are
   surfaced as errors with a limited error body.
 - `OLLAMA_HOST` is resolved locally (scheme, host, port, and default port
-  normalization), matching the behavior GoCode previously inherited from
+  normalization), matching the behavior Perrin previously inherited from
   `envconfig.Host()`.
 - `OLLAMA_AUTH` optionally signs requests for ollama.com with an ed25519 key, using
   the same header scheme the upstream client used; plain local hosts send no auth.
@@ -66,7 +66,7 @@ and that version must actually be fixed — do not record these GO-IDs as accept
 Only `internal/ignore/ignore.go` imports go-git:
 `github.com/go-git/go-git/v5/plumbing/format/gitignore` (`ParsePattern`,
 `NewMatcher`). No other package imports go-git, and no go-git plumbing, storage, or
-transport code is reachable from GoCode.
+transport code is reachable from Perrin.
 
 Removing the dependency (local matcher or `github.com/sabhiram/go-gitignore`
 behind the existing `ignore.Matcher` interface) was evaluated and **rejected** for
@@ -84,8 +84,8 @@ replacement must reproduce are gitignore-engine details, not obvious rules:
 - Precedence is last-match-wins over the reversed pattern list, so negation
   (`!pattern`) only wins when it appears after the pattern it overrides.
 - Case-insensitivity is implemented by lowercasing both the patterns and the path
-  segments before matching (`IsCaseInsensitiveFS()`), and `.gocodeignore` takes
-  precedence over `.gitignore` in GoCode, not in go-git.
+  segments before matching (`IsCaseInsensitiveFS()`), and `.perrinignore` takes
+  precedence over `.gitignore` in Perrin, not in go-git.
 
 `github.com/sabhiram/go-gitignore` compiles patterns into a single ordered regex
 list; its negation and directory-only handling differ from the segment/`filepath.Match`
@@ -97,7 +97,7 @@ Accepted cost: go-git's transitive dependency set (`gcfg`, `billy`, and friends)
 stays in `go.mod`/`go.sum` and is scanned by govulncheck. Re-evaluate removal when a
 reachable advisory is reported for `plumbing/format/gitignore`, or when a parity
 harness covering anchored, negated, dir-only, case-folded, and
-`.gocodeignore`-precedence cases exists and passes on Linux, macOS, and Windows.
+`.perrinignore`-precedence cases exists and passes on Linux, macOS, and Windows.
 Until then the dependency stays and this status is the recorded rationale.
 
 ## Hardlink identity checks and their cache
@@ -116,7 +116,7 @@ Cache freshness:
   `InvalidateSensitiveIdentityCache(root)` immediately after the bytes land on disk,
   so approvals and later checks in the same turn never see pre-write identities.
   Previews and refused/failed writes do not invalidate anything.
-- The TTL only bounds drift from changes GoCode did not make (external processes
+- The TTL only bounds drift from changes Perrin did not make (external processes
   creating or removing hardlinks). Invalidating one root never evicts another root.
 
 The in-workspace walk cannot see the *original* path of a hardlink that lives
@@ -130,7 +130,7 @@ in-workspace file is blocked unless it actually shares the inode.
 
 Known remaining gap (accepted): a hardlink to an external sensitive file **not** in
 that fixed list is not detected by the walk. Path confinement (`ValidatePath`) still
-stops GoCode from opening a path outside the workspace by name, but a hardlink
+stops Perrin from opening a path outside the workspace by name, but a hardlink
 created inside the workspace is a legitimate in-workspace path and can expose the
 external file's content. Closing this generally requires kernel-enforced path
 resolution that rejects hardlink aliases, e.g. `openat2(RESOLVE_BENEATH)` on Linux
@@ -144,7 +144,7 @@ short of a full supervisor. Known limitations, accepted for now:
 
 - **No push notifications.** `notifications/tools/list_changed` is ignored. A
   server whose tool list changes after startup keeps its old registrations; picking
-  up new or removed tools requires restarting GoCode (or re-adding the server).
+  up new or removed tools requires restarting Perrin (or re-adding the server).
 - **Server processes are scrubbed-env children.** They are spawned through
   `tools.ScrubbedEnv` plus the configured `env` map, so credential-shaped
   variables are absent, but the server still runs with the user's privileges and
@@ -156,7 +156,7 @@ short of a full supervisor. Known limitations, accepted for now:
   agent turn so the user can verify the result before requesting a retry. A failed restart surfaces as an
   `MCP server "<name>" unavailable: ...` tool error, and after `CloseAll` no
   further restarts are attempted. Restarts are serialized with shutdown, so a
-  restart cannot resurrect a process after GoCode begins closing servers.
+  restart cannot resurrect a process after Perrin begins closing servers.
 - **Read-only MCP grants require local trust.** Under the individual MCP server
   configuration, set `trusted_read_only_tools = ["tool_name"]` using the exact
   advertised tool names. The default is empty. A tool must also advertise

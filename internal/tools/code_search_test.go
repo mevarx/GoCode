@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mevarx/GoCode/internal/ignore"
+	"github.com/mevarx/Perrin/internal/ignore"
 )
 
 func TestCodeSearchTool_Spec(t *testing.T) {

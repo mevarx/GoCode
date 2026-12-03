@@ -41,7 +41,7 @@ jobs:
           node-version: '22'
           registry-url: 'https://registry.npmjs.org'
 
-      - name: Publish npm shim (gocode-cli)
+      - name: Publish npm shim (perrin-cli)
         if: env.NPM_TOKEN != ''
         working-directory: npm
         run: |

@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mevarx/GoCode/internal/config"
+	"github.com/mevarx/Perrin/internal/config"
 )
 
 // maxGatewayErrorBodyBytes caps the non-200 body echoed into an error string so a
@@ -137,8 +137,8 @@ func (p *GatewayProxyProvider) setCustomHeaders(req *http.Request) {
 		req.Header.Set("Authorization", "Bearer "+apiKey)
 	}
 	if p.name == "openrouter" {
-		req.Header.Set("HTTP-Referer", "https://github.com/mevarx/GoCode")
-		req.Header.Set("X-Title", "GoCode")
+		req.Header.Set("HTTP-Referer", "https://github.com/mevarx/Perrin")
+		req.Header.Set("X-Title", "Perrin")
 	}
 }
 

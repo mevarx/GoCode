@@ -30,7 +30,7 @@ func TestFilePatchTool_ExecuteRefusesWhenContentChangedAfterPreview(t *testing.T
 		WorkspaceRoot: dir,
 		OnModified:    func(string) { modified++ },
 	}
-	args := mustMarshalPatchArgs(t, "patch.txt", "world", "GoCode")
+	args := mustMarshalPatchArgs(t, "patch.txt", "world", "Perrin")
 
 	if _, err := tool.Preview(context.Background(), args); err != nil {
 		t.Fatalf("preview: %v", err)
@@ -67,7 +67,7 @@ func TestFilePatchTool_PreviewThenExecuteSucceeds(t *testing.T) {
 	}
 
 	tool := &FilePatchTool{WorkspaceRoot: dir}
-	args := mustMarshalPatchArgs(t, "patch.txt", "world", "GoCode")
+	args := mustMarshalPatchArgs(t, "patch.txt", "world", "Perrin")
 
 	preview, err := tool.Preview(context.Background(), args)
 	if err != nil {
@@ -86,8 +86,8 @@ func TestFilePatchTool_PreviewThenExecuteSucceeds(t *testing.T) {
 	}
 
 	data, _ := os.ReadFile(target)
-	if string(data) != "hello GoCode" {
-		t.Errorf("expected 'hello GoCode', got %q", string(data))
+	if string(data) != "hello Perrin" {
+		t.Errorf("expected 'hello Perrin', got %q", string(data))
 	}
 }
 
@@ -104,7 +104,7 @@ func TestFilePatchTool_ExecuteRefusesSymlinkSwapAfterPreview(t *testing.T) {
 	}
 
 	tool := &FilePatchTool{WorkspaceRoot: dir}
-	args := mustMarshalPatchArgs(t, "swap.txt", "world", "GoCode")
+	args := mustMarshalPatchArgs(t, "swap.txt", "world", "Perrin")
 
 	if _, err := tool.Preview(context.Background(), args); err != nil {
 		t.Fatalf("preview: %v", err)

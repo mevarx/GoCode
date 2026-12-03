@@ -11,7 +11,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/charmbracelet/x/ansi"
-	"github.com/mevarx/GoCode/internal/tools"
+	"github.com/mevarx/Perrin/internal/tools"
 )
 
 type layoutGeometry struct {
@@ -54,7 +54,7 @@ func gradientWordmark(width int) string {
 }
 
 func gradientWordmarkOn(width int, bg color.Color) string {
-	word := "GoCode"
+	word := "Perrin"
 	if width < len(word) {
 		word = word[:width]
 	}

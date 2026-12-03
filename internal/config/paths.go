@@ -6,7 +6,7 @@ import (
 	"runtime"
 )
 
-const appName = "gocode"
+const appName = "perrin"
 
 func ConfigDir() string {
 	if runtime.GOOS == "windows" {
@@ -51,7 +51,7 @@ func LogDir() string {
 }
 
 func LogFilePath() string {
-	return filepath.Join(LogDir(), "gocode.log")
+	return filepath.Join(LogDir(), "perrin.log")
 }
 
 func ConfigFilePath() string {

@@ -8,8 +8,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/mevarx/GoCode/internal/provider"
-	"github.com/mevarx/GoCode/internal/tools"
+	"github.com/mevarx/Perrin/internal/provider"
+	"github.com/mevarx/Perrin/internal/tools"
 )
 
 type orchCall struct {

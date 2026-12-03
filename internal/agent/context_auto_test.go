@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mevarx/GoCode/internal/provider"
+	"github.com/mevarx/Perrin/internal/provider"
 )
 
 // contentTokens returns text whose estimateTextTokens is about n tokens:

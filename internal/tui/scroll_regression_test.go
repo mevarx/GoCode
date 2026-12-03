@@ -15,7 +15,7 @@ func TestScrollbackSurvivesDiscreteAgentEvents(t *testing.T) {
 	}{
 		{"tool start", agentToolStartMsg{name: "read", toolCallID: "read-1"}},
 		{"tool result", agentToolMsg{name: "read", result: "finished", toolCallID: "read-1"}},
-		{"notice", agentToolMsg{name: "GoCode", result: "notice"}},
+		{"notice", agentToolMsg{name: "Perrin", result: "notice"}},
 		{"turn end", agentDoneMsg{}},
 	}
 	for _, event := range events {

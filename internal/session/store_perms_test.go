@@ -6,7 +6,7 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/mevarx/GoCode/internal/provider"
+	"github.com/mevarx/Perrin/internal/provider"
 )
 
 // A4: WAL mode writes transcript data to -wal/-shm sidecars; they must be as

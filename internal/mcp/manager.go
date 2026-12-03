@@ -10,8 +10,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mevarx/GoCode/internal/config"
-	"github.com/mevarx/GoCode/internal/tools"
+	"github.com/mevarx/Perrin/internal/config"
+	"github.com/mevarx/Perrin/internal/tools"
 )
 
 // Caps on what one MCP server may contribute to the tool registry. They bound
@@ -106,7 +106,7 @@ func (m *Manager) StartAll(ctx context.Context, toolRegistry *tools.Registry) er
 		client, err := m.startClient(ctx, name, cfg)
 		if err != nil {
 			slog.Warn("failed to start MCP server", "name", name, "error", err)
-			fmt.Fprintf(os.Stderr, "gocode: %v\n", err)
+			fmt.Fprintf(os.Stderr, "perrin: %v\n", err)
 			failures = append(failures, err)
 			continue
 		}
@@ -118,7 +118,7 @@ func (m *Manager) StartAll(ctx context.Context, toolRegistry *tools.Registry) er
 		if err != nil {
 			_ = client.Close()
 			slog.Warn("failed to list tools for MCP server", "name", name, "error", err)
-			fmt.Fprintf(os.Stderr, "gocode: MCP server %q failed to list tools: %v\n", name, err)
+			fmt.Fprintf(os.Stderr, "perrin: MCP server %q failed to list tools: %v\n", name, err)
 			failures = append(failures, fmt.Errorf("MCP server %q: %w", name, err))
 			continue
 		}
@@ -127,7 +127,7 @@ func (m *Manager) StartAll(ctx context.Context, toolRegistry *tools.Registry) er
 			_ = client.Close()
 			err := fmt.Errorf("MCP server %q advertises %d tools, exceeding the cap of %d; no tools registered", name, len(toolList), maxToolsPerServer)
 			slog.Warn("MCP server exceeds tool count cap", "name", name, "tools", len(toolList), "cap", maxToolsPerServer)
-			fmt.Fprintf(os.Stderr, "gocode: %v\n", err)
+			fmt.Fprintf(os.Stderr, "perrin: %v\n", err)
 			failures = append(failures, err)
 			continue
 		}
@@ -139,7 +139,7 @@ func (m *Manager) StartAll(ctx context.Context, toolRegistry *tools.Registry) er
 			if err := validateToolInfo(tInfo); err != nil {
 				skipped++
 				slog.Warn("skipping oversized MCP tool", "server", name, "tool", tInfo.Name, "error", err)
-				fmt.Fprintf(os.Stderr, "gocode: skipping MCP tool %q from %q: %v\n", tInfo.Name, name, err)
+				fmt.Fprintf(os.Stderr, "perrin: skipping MCP tool %q from %q: %v\n", tInfo.Name, name, err)
 				continue
 			}
 
@@ -147,7 +147,7 @@ func (m *Manager) StartAll(ctx context.Context, toolRegistry *tools.Registry) er
 			mcpTool.readOnly = tInfo.Annotations != nil && tInfo.Annotations.ReadOnlyHint && slices.Contains(cfg.TrustedReadOnlyTools, tInfo.Name)
 			if err := toolRegistry.Register(mcpTool); err != nil {
 				slog.Warn("failed to register MCP tool", "server", name, "tool", tInfo.Name, "error", err)
-				fmt.Fprintf(os.Stderr, "gocode: could not register MCP tool from %q: %v\n", name, err)
+				fmt.Fprintf(os.Stderr, "perrin: could not register MCP tool from %q: %v\n", name, err)
 				failures = append(failures, err)
 				continue
 			}

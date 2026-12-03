@@ -1,7 +1,7 @@
 .PHONY: build test lint eval install clean
 
-BINARY=gocode
-PKG=./cmd/gocode/
+BINARY=perrin
+PKG=./cmd/perrin/
 
 build:
 	go build -o bin/$(BINARY) $(PKG)

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mevarx/GoCode/internal/ignore"
+	"github.com/mevarx/Perrin/internal/ignore"
 )
 
 func TestSensitiveCheck_NormalisationForms(t *testing.T) {

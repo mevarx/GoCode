@@ -5,7 +5,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/mevarx/GoCode/internal/provider"
+	"github.com/mevarx/Perrin/internal/provider"
 )
 
 // queued-turn dispatch state machine. One AgentLoop is

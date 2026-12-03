@@ -24,13 +24,13 @@ func renderPixelMascot() string {
 	return renderHalfBlockSprite(grid, companionPalette())
 }
 
-// renderGoCodeBlockLogo draws a crisp 3-line geometric block-letter GOCODE wordmark
+// renderPerrinBlockLogo draws a crisp 3-line geometric block-letter PERRIN wordmark
 // with a horizontal theme gradient.
-func renderGoCodeBlockLogo() string {
+func renderPerrinBlockLogo() string {
 	lines := []string{
-		"█▀▀ █▀█ █▀▀ █▀█ █▀▄ █▀▀",
-		"█ █ █ █ █   █ █ █ █ █▀▀",
-		"▀▀▀ ▀▀▀ ▀▀▀ ▀▀▀ ▀▀  ▀▀▀",
+		"█▀█ █▀▀ █▀█ █▀█ █ █▄ █",
+		"█▀▀ █▀▀ █▀▄ █▀▄ █ █ ▀█",
+		"▀   ▀▀▀ ▀ ▀ ▀ ▀ ▀ ▀  ▀",
 	}
 	maxW := lipgloss.Width(lines[0])
 	shades := lipgloss.Blend1D(max(2, maxW), activeTheme.Tokens.Primary, activeTheme.Tokens.Secondary)
@@ -63,14 +63,14 @@ func renderBannerWithProviderState(providerName, modelName, version string, term
 	}
 
 	bot := renderPixelMascot()
-	tagline := bannerTaglineStyle.Render("autonomous terminal coding agent")
+	tagline := bannerTaglineStyle.Render("an AI agent harness built around Go")
 	chips := renderSessionChips(providerName, modelName, version)
 
 	var titleBlock string
 	if termWidth == 0 || termWidth >= 68 {
 		titleBlock = lipgloss.JoinVertical(
 			lipgloss.Left,
-			renderGoCodeBlockLogo(),
+			renderPerrinBlockLogo(),
 			tagline,
 			"",
 			chips,
@@ -175,8 +175,8 @@ func renderCompactBanner(providerName, modelName, version string, termWidth int)
 	center := lipgloss.NewStyle().Align(lipgloss.Center).Width(termWidth)
 
 	return strings.Join([]string{
-		compactTitleStyle.Render(center.Render("GoCode")),
-		compactMutedStyle.Render(center.Render("terminal coding agent")),
+		compactTitleStyle.Render(center.Render("Perrin")),
+		compactMutedStyle.Render(center.Render("AI agent harness")),
 		compactFaintStyle.Render(center.Render(fmt.Sprintf("%s · %s · v%s", providerName, modelName, version))),
 		"",
 		compactFaintStyle.Render(center.Render("/help for commands")),

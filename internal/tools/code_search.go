@@ -12,7 +12,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/mevarx/GoCode/internal/ignore"
+	"github.com/mevarx/Perrin/internal/ignore"
 )
 
 // CodeSearchTool searches for patterns across workspace files.

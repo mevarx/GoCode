@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mevarx/GoCode/internal/config"
+	"github.com/mevarx/Perrin/internal/config"
 )
 
 // A huge non-200 body must not be buffered into the error string or logs.

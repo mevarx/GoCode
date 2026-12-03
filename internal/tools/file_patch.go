@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/mevarx/GoCode/internal/ignore"
+	"github.com/mevarx/Perrin/internal/ignore"
 )
 
 type FilePatchTool struct {
@@ -170,7 +170,7 @@ func (f *FilePatchTool) computePatch(args json.RawMessage) (filePatchArgs, strin
 			}
 		}
 	} else if f.IgnoreMatcher != nil && f.IgnoreMatcher.IsIgnored(path, false) {
-		return a, "", "", "", 0, fmt.Errorf("file %s is ignored by ignore rules (.gocodeignore/.gitignore)", path)
+		return a, "", "", "", 0, fmt.Errorf("file %s is ignored by ignore rules (.perrinignore/.gitignore)", path)
 	}
 
 	data, err := os.ReadFile(path)

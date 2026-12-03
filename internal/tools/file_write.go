@@ -11,7 +11,7 @@ import (
 	"github.com/hexops/gotextdiff"
 	"github.com/hexops/gotextdiff/myers"
 	"github.com/hexops/gotextdiff/span"
-	"github.com/mevarx/GoCode/internal/ignore"
+	"github.com/mevarx/Perrin/internal/ignore"
 )
 
 type FileWriteTool struct {
@@ -175,7 +175,7 @@ func (f *FileWriteTool) validateArgs(args json.RawMessage) (fileWriteArgs, strin
 			}
 		}
 	} else if f.IgnoreMatcher != nil && f.IgnoreMatcher.IsIgnored(path, false) {
-		return a, "", fmt.Errorf("file %s is ignored by ignore rules (.gocodeignore/.gitignore)", path)
+		return a, "", fmt.Errorf("file %s is ignored by ignore rules (.perrinignore/.gitignore)", path)
 	}
 
 	return a, path, nil

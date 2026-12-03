@@ -8,7 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
-	"github.com/mevarx/GoCode/internal/safetext"
+	"github.com/mevarx/Perrin/internal/safetext"
 )
 
 // Status toasts: a transient

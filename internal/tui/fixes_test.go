@@ -9,8 +9,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
-	"github.com/mevarx/GoCode/internal/agent"
-	"github.com/mevarx/GoCode/internal/provider"
+	"github.com/mevarx/Perrin/internal/agent"
+	"github.com/mevarx/Perrin/internal/provider"
 )
 
 // HIGH-10: modal must fit terminal and keep base frame underneath.

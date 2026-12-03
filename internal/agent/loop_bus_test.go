@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mevarx/GoCode/internal/provider"
-	"github.com/mevarx/GoCode/internal/pubsub"
+	"github.com/mevarx/Perrin/internal/provider"
+	"github.com/mevarx/Perrin/internal/pubsub"
 )
 
 func TestBusEventClassification(t *testing.T) {

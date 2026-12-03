@@ -3,13 +3,13 @@ package agent
 import (
 	"context"
 
-	"github.com/mevarx/GoCode/internal/pubsub"
+	"github.com/mevarx/Perrin/internal/pubsub"
 )
 
 // Bus delivery classes for LoopEvent:
 //
 // - EventDelta / EventToolDelta: lossy, NO coalescing key. A keyed mapping
-// (Key="msg"/toolCallID) is ruled out by the headless contract: GoCode
+// (Key="msg"/toolCallID) is ruled out by the headless contract: Perrin
 // deltas are stream FRAMES (text fragments and per-frame arg previews),
 // not whole-message snapshots. The
 // headless protocol delivers every frame, and coalescing same-key frames

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mevarx/GoCode/internal/provider"
+	"github.com/mevarx/Perrin/internal/provider"
 )
 
 // errorProvider returns a model-list error, which /model must treat as a
@@ -364,7 +364,7 @@ func TestCommitApprovalPromptUnchanged(t *testing.T) {
 	for _, want := range []string{
 		"one.txt", "two.txt",
 		"fix the bug",
-		"Assisted-by: GoCode:test-model",
+		"Assisted-by: Perrin:test-model",
 		"Approve this commit? [y/N]",
 	} {
 		if !strings.Contains(prompt, want) {

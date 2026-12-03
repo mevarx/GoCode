@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mevarx/GoCode/internal/safetext"
+	"github.com/mevarx/Perrin/internal/safetext"
 )
 
 // Run drives the plain terminal loop, rendering engine events.
@@ -29,7 +29,7 @@ func (a *AgentLoop) Run(ctx context.Context) error {
 
 	a.EnsureSystemPrompt()
 
-	fmt.Println("GoCode — Terminal Coding Agent")
+	fmt.Println("Perrin — AI Agent Harness")
 	fmt.Printf("Session: %s | Provider: %s | Model: %s\n", a.Session.ID(), a.Registry.ActiveName(), a.Session.Model())
 	if toolNames := a.ToolRegistry.List(); len(toolNames) > 0 {
 		fmt.Printf("Tools: %s\n", strings.Join(toolNames, ", "))
@@ -120,7 +120,7 @@ func (a *AgentLoop) renderPlain(ev LoopEvent) {
 			fmt.Println(text)
 		}
 	case EventError:
-		fmt.Printf("\n[GoCode] %s\n", text)
+		fmt.Printf("\n[Perrin] %s\n", text)
 	case EventToolResult:
 		fmt.Printf("\n[%s result]\n", tool)
 		if ev.IsError {

@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/mevarx/GoCode/internal/provider"
+	"github.com/mevarx/Perrin/internal/provider"
 )
 
 // Automatic context management. The threshold math follows a reserve rule adapted
-// to GoCode's resolved budget, and every cut point is a whole-turn boundary, so
+// to Perrin's resolved budget, and every cut point is a whole-turn boundary, so
 // a tool result can never be separated from the call that declared it.
 const (
 	// DefaultKeepRecentTokens is the verbatim tail automatic compaction keeps

@@ -13,9 +13,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mevarx/GoCode/internal/agent"
-	"github.com/mevarx/GoCode/internal/pubsub"
-	"github.com/mevarx/GoCode/internal/tools"
+	"github.com/mevarx/Perrin/internal/agent"
+	"github.com/mevarx/Perrin/internal/pubsub"
+	"github.com/mevarx/Perrin/internal/tools"
 )
 
 // maxHeadlessLine bounds one protocol record. A prompt with a pasted file can

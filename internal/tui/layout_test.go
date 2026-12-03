@@ -38,7 +38,7 @@ func TestPromptColumnHasFourCells(t *testing.T) {
 
 func TestChatGutterAndContentCap(t *testing.T) {
 	m := Model{width: 200, height: 40, focusedItem: -1}
-	m.messages = []ChatMessage{{Role: RoleUser, Label: "you", Content: "hello"}, {Role: RoleAssistant, Label: "GoCode", Content: "world"}}
+	m.messages = []ChatMessage{{Role: RoleUser, Label: "you", Content: "hello"}, {Role: RoleAssistant, Label: "Perrin", Content: "world"}}
 	got := m.renderMessages()
 	if !containsAll(got, "│ ") || cellWidth(m.renderChatItem(m.messages[0], true)) > 122 {
 		t.Fatalf("chat render missing two-cell gutter/content cap: %q", got)

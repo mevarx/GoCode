@@ -7,8 +7,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/mevarx/GoCode/internal/provider"
-	"github.com/mevarx/GoCode/internal/tools"
+	"github.com/mevarx/Perrin/internal/provider"
+	"github.com/mevarx/Perrin/internal/tools"
 )
 
 // overflowProvider rejects real chat requests with a context-overflow error

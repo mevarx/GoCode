@@ -252,9 +252,9 @@ func TestRunnerParentCancelIsNoOpinion(t *testing.T) {
 }
 
 // The executor receives the Claude Code-compatible stdin JSON, the cwd, and
-// the scrubbed environment plus GOCODE_* additions.
+// the scrubbed environment plus PERRIN_* additions.
 func TestRunnerStdinEnvAndCWD(t *testing.T) {
-	t.Setenv("GOCODE_TEST_API_KEY", "super-secret-value")
+	t.Setenv("PERRIN_TEST_API_KEY", "super-secret-value")
 	rec := &fakeRecorder{}
 	exec := func(ctx context.Context, command, cwd string, stdin []byte, env []string) ([]byte, []byte, int, error) {
 		rec.record(command, cwd, stdin, env)
@@ -294,7 +294,7 @@ func TestRunnerStdinEnvAndCWD(t *testing.T) {
 	if strings.Contains(env, "super-secret-value") {
 		t.Error("credential-shaped env var leaked to the hook child")
 	}
-	for _, want := range []string{"GOCODE_EVENT=PreToolUse", "GOCODE_SESSION_ID=s-1", "GOCODE_TOOL_NAME=bash", "GOCODE_TOOL_INPUT_COMMAND=ls", "CLAUDE_PROJECT_DIR=C:/work"} {
+	for _, want := range []string{"PERRIN_EVENT=PreToolUse", "PERRIN_SESSION_ID=s-1", "PERRIN_TOOL_NAME=bash", "PERRIN_TOOL_INPUT_COMMAND=ls", "CLAUDE_PROJECT_DIR=C:/work"} {
 		if !strings.Contains(env, want) {
 			t.Errorf("env missing %q", want)
 		}

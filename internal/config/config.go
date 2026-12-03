@@ -13,7 +13,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
-	"github.com/mevarx/GoCode/internal/hooks"
+	"github.com/mevarx/Perrin/internal/hooks"
 )
 
 // Config represents top-level configuration options.
@@ -474,7 +474,7 @@ func InlineAPIKeyWarnings(cfg Config) []string {
 
 // SecretEnvNames returns every non-empty environment variable name that can
 // hold a provider credential, plus the shell's extra scrub entries. Child
-// processes started by GoCode get these variables removed.
+// processes started by Perrin get these variables removed.
 func SecretEnvNames(cfg Config) []string {
 	names := make([]string, 0, 24)
 	seen := make(map[string]bool)

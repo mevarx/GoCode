@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mevarx/GoCode/internal/provider"
-	"github.com/mevarx/GoCode/internal/session"
+	"github.com/mevarx/Perrin/internal/provider"
+	"github.com/mevarx/Perrin/internal/session"
 )
 
 func createTestStore(t *testing.T) (*session.SessionStore, string) {

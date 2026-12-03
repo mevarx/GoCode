@@ -10,8 +10,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/mevarx/GoCode/internal/config"
-	"github.com/mevarx/GoCode/internal/session"
+	"github.com/mevarx/Perrin/internal/config"
+	"github.com/mevarx/Perrin/internal/session"
 )
 
 type sessionExportFlags struct {

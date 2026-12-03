@@ -10,13 +10,13 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
-	"github.com/mevarx/GoCode/internal/ignore"
+	"github.com/mevarx/Perrin/internal/ignore"
 )
 
 // @file completion popup.
 // Files are listed off the update loop, bounded in count and depth, ranked into
 // four stable tiers, and rendered reversed so the popup grows upward above the
-// prompt. MCP resource completion is omitted (GoCode has no resource registry).
+// prompt. MCP resource completion is omitted (Perrin has no resource registry).
 
 const (
 	fileCompMaxFiles  = 500

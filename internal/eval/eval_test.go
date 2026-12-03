@@ -11,10 +11,10 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/mevarx/GoCode/internal/agent"
-	"github.com/mevarx/GoCode/internal/provider"
-	"github.com/mevarx/GoCode/internal/session"
-	"github.com/mevarx/GoCode/internal/tools"
+	"github.com/mevarx/Perrin/internal/agent"
+	"github.com/mevarx/Perrin/internal/provider"
+	"github.com/mevarx/Perrin/internal/session"
+	"github.com/mevarx/Perrin/internal/tools"
 )
 
 // scriptedProvider returns one queued chunk slice per Stream call and records

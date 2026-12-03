@@ -20,10 +20,10 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/charmbracelet/x/ansi"
-	"github.com/mevarx/GoCode/internal/agent"
-	"github.com/mevarx/GoCode/internal/provider"
-	"github.com/mevarx/GoCode/internal/safetext"
-	"github.com/mevarx/GoCode/internal/tools"
+	"github.com/mevarx/Perrin/internal/agent"
+	"github.com/mevarx/Perrin/internal/provider"
+	"github.com/mevarx/Perrin/internal/safetext"
+	"github.com/mevarx/Perrin/internal/tools"
 )
 
 type ChatRole int
@@ -44,7 +44,7 @@ type ChatMessage struct {
 	// Done marks a successful tool result, so its settled label uses the
 	// success style. RoleError already carries failure styling.
 	Done bool
-	// wrap marks prose reports from GoCode, rather than fixed-column tool output.
+	// wrap marks prose reports from Perrin, rather than fixed-column tool output.
 	wrap bool
 }
 
@@ -303,8 +303,8 @@ func promptTextareaStyles() textarea.Styles {
 func NewModel(providerName, modelName, version, workspaceRoot string, bridge *ApprovalBridge, inputCh chan string, steerCh chan string, outputCh chan tea.Msg, cancelCh chan struct{}, pickerItems []list.Item, motion MotionSettings) Model {
 	ta := textarea.New()
 	ta.SetStyles(promptTextareaStyles())
-	ta.Prompt = "" // GoCode renders its own prompt column.
-	ta.Placeholder = "Ask GoCode anything…"
+	ta.Prompt = "" // Perrin renders its own prompt column.
+	ta.Placeholder = "Ask Perrin anything…"
 	ta.Focus()
 	ta.CharLimit = 0
 	ta.SetWidth(80)
@@ -567,7 +567,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.queuedSteer = 0
 			m.reflow()
 		}
-		if m.pendingClearScreen && msg.name == "GoCode" && !msg.isError && strings.Contains(msg.result, "Session history cleared") {
+		if m.pendingClearScreen && msg.name == "Perrin" && !msg.isError && strings.Contains(msg.result, "Session history cleared") {
 			m.pendingClearScreen = false
 			cmds = append(cmds, m.listenOutput())
 			break
@@ -604,7 +604,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.flushNow()
 		} else {
 			m.addMessage(ChatMessage{Role: role, Label: label, Content: result, Diff: diff, Done: done,
-				wrap: toolName == "GoCode" && msg.toolCallID == ""})
+				wrap: toolName == "Perrin" && msg.toolCallID == ""})
 		}
 		if msg.isError {
 			// Errors toast alongside the transcript entry.
@@ -614,7 +614,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case agentExitMsg:
 		if msg.notice != "" {
-			m.addMessage(ChatMessage{Role: RoleSystem, Label: "GoCode", Content: safetext.Sanitize(msg.notice)})
+			m.addMessage(ChatMessage{Role: RoleSystem, Label: "Perrin", Content: safetext.Sanitize(msg.notice)})
 		}
 		m.streaming = false
 		return m, tea.Quit
@@ -981,7 +981,7 @@ func (m *Model) submitPrompt() tea.Cmd {
 			status := fmt.Sprintf("Orchestration: enabled=%v · Orchestrator=%s/%s · Subagents=%s/%s (max %d)",
 				m.orch.cfg.Enabled, m.orch.cfg.OrchestratorProvider, m.orch.cfg.OrchestratorModel,
 				m.orch.cfg.SubagentProvider, m.orch.cfg.SubagentModel, max(1, m.orch.cfg.MaxConcurrent))
-			m.addMessage(ChatMessage{Role: RoleSystem, Label: "GoCode", Content: status})
+			m.addMessage(ChatMessage{Role: RoleSystem, Label: "Perrin", Content: status})
 			m.reflow()
 			return nil
 		default:
@@ -1268,7 +1268,7 @@ func (m *Model) refreshThemeView(th Theme) {
 
 func (m Model) render() string {
 	if !m.ready {
-		return "\n  Initializing GoCode…\n"
+		return "\n  Initializing Perrin…\n"
 	}
 	g := calculateLayout(m.width, m.height)
 	var chat string
@@ -2048,7 +2048,7 @@ func (m *Model) updateStreamingTail(content string) bool {
 	}
 	m.messages = append(m.messages, ChatMessage{
 		Role:    RoleAssistant,
-		Label:   "GoCode",
+		Label:   "Perrin",
 		Content: content,
 	})
 	if len(m.messages) == 1 || m.viewport.AtBottom() {

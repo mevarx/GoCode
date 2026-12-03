@@ -1,16 +1,16 @@
 {
-    "name":  "gocode-cli",
-    "version":  "0.8.4",
-    "description":  "Open-source AI terminal coding agent (Go binary, distributed via npm shim)",
+    "name":  "perrin-cli",
+    "version":  "0.9.0",
+    "description":  "Open-source AI agent harness built around Go (Go binary, distributed via npm shim)",
     "license":  "MIT",
-    "homepage":  "https://github.com/mevarx/GoCode",
+    "homepage":  "https://github.com/mevarx/Perrin",
     "repository":  {
                        "type":  "git",
-                       "url":  "https://github.com/mevarx/GoCode"
+                       "url":  "https://github.com/mevarx/Perrin"
                    },
     "bin":  {
-                "gocode":  "bin/gocode.js",
-                "gocode-cli":  "bin/gocode.js"
+                "perrin":  "bin/perrin.js",
+                "perrin-cli":  "bin/perrin.js"
             },
     "os":  [
                "linux",

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mevarx/GoCode/internal/config"
+	"github.com/mevarx/Perrin/internal/config"
 )
 
 // setUserThemeDir points ConfigDir (and therefore the themes directory) at a
@@ -183,7 +183,7 @@ func TestUserThemeCanExtendAnotherUserTheme(t *testing.T) {
 
 func TestUserThemeDiffBandsFollowRecoloredInk(t *testing.T) {
 	dir := setUserThemeDir(t)
-	writeUserTheme(t, dir, "reddiff", `{"base":"gocode-dark","diff_insert_fg":"#ff0000"}`)
+	writeUserTheme(t, dir, "reddiff", `{"base":"perrin-dark","diff_insert_fg":"#ff0000"}`)
 
 	th, err := ResolveTheme("reddiff")
 	if err != nil {
@@ -204,7 +204,7 @@ func TestUserThemeDiffBandsFollowRecoloredInk(t *testing.T) {
 
 func TestUserThemeUnrelatedOverrideKeepsFittedBands(t *testing.T) {
 	dir := setUserThemeDir(t)
-	writeUserTheme(t, dir, "recolor", `{"base":"gocode-dark","primary":"#00ff00"}`)
+	writeUserTheme(t, dir, "recolor", `{"base":"perrin-dark","primary":"#00ff00"}`)
 
 	th, err := ResolveTheme("recolor")
 	if err != nil {

@@ -10,10 +10,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/mevarx/GoCode/internal/hooks"
-	"github.com/mevarx/GoCode/internal/provider"
-	"github.com/mevarx/GoCode/internal/session"
-	"github.com/mevarx/GoCode/internal/tools"
+	"github.com/mevarx/Perrin/internal/hooks"
+	"github.com/mevarx/Perrin/internal/provider"
+	"github.com/mevarx/Perrin/internal/session"
+	"github.com/mevarx/Perrin/internal/tools"
 )
 
 // CommandContext holds the environment and services needed to execute slash commands.
@@ -151,7 +151,7 @@ func init() {
 		{
 			Name:        "/exit",
 			Aliases:     []string{"exit", "/quit", "quit"},
-			Description: "Quit GoCode",
+			Description: "Quit Perrin",
 			Usage:       "/exit",
 			Handle:      handleExit,
 		},
@@ -577,10 +577,10 @@ func executeCommit(cmdCtx CommandContext, messageArg string) CommandResult {
 
 	msg := messageArg
 	if msg == "" {
-		msg = "Changes assisted by GoCode"
+		msg = "Changes assisted by Perrin"
 	}
 	var relPaths []string
-	trailer := fmt.Sprintf("Assisted-by: GoCode:%s", cmdCtx.Session.Model())
+	trailer := fmt.Sprintf("Assisted-by: Perrin:%s", cmdCtx.Session.Model())
 	fullCommitMsg := fmt.Sprintf("%s\n\n%s", msg, trailer)
 
 	var sb strings.Builder

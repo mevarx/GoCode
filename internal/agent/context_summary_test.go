@@ -7,7 +7,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/mevarx/GoCode/internal/provider"
+	"github.com/mevarx/Perrin/internal/provider"
 )
 
 // summaryProvider records the requests it receives and replays a scripted

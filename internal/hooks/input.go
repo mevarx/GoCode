@@ -60,27 +60,27 @@ func marshalStdin(in Input) ([]byte, error) {
 	return bytes.TrimRight(buf.Bytes(), "\n"), nil
 }
 
-// EnvAdditions returns the GOCODE_* environment variables for one firing
+// EnvAdditions returns the PERRIN_* environment variables for one firing
 // including CLAUDE_PROJECT_DIR compatibility.
 // Tool-specific variables are only present on tool events whose input
 // carries the matching string field.
 func EnvAdditions(in Input) []string {
-	env := []string{"GOCODE_EVENT=" + string(in.Event)}
+	env := []string{"PERRIN_EVENT=" + string(in.Event)}
 	add := func(name, value string) {
 		if value != "" {
 			env = append(env, name+"="+value)
 		}
 	}
-	add("GOCODE_SESSION_ID", in.SessionID)
-	add("GOCODE_CWD", in.CWD)
-	add("GOCODE_PROJECT_DIR", in.CWD)
+	add("PERRIN_SESSION_ID", in.SessionID)
+	add("PERRIN_CWD", in.CWD)
+	add("PERRIN_PROJECT_DIR", in.CWD)
 	add("CLAUDE_PROJECT_DIR", in.CWD)
 	if in.ToolName != "" {
-		add("GOCODE_TOOL_NAME", in.ToolName)
+		add("PERRIN_TOOL_NAME", in.ToolName)
 		var obj map[string]json.RawMessage
 		if err := json.Unmarshal(in.ToolInput, &obj); err == nil {
-			add("GOCODE_TOOL_INPUT_COMMAND", jsonStringField(obj, "command"))
-			add("GOCODE_TOOL_INPUT_FILE_PATH", jsonStringField(obj, "file_path"))
+			add("PERRIN_TOOL_INPUT_COMMAND", jsonStringField(obj, "command"))
+			add("PERRIN_TOOL_INPUT_FILE_PATH", jsonStringField(obj, "file_path"))
 		}
 	}
 	return env

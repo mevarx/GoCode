@@ -1,18 +1,18 @@
 version: 2
 
-# Keep archive names lowercase (gocode_<ver>_<os>_<arch>) to match the npm
-# fetch script and historical releases; GoReleaser otherwise derives "GoCode"
-# from the repository directory name.
-project_name: gocode
+# Keep archive names lowercase (perrin_<ver>_<os>_<arch>) to match the npm
+# fetch script; GoReleaser otherwise derives "Perrin" from the repository
+# directory name.
+project_name: perrin
 
 before:
   hooks:
     - go mod tidy
 
 builds:
-  - id: gocode
-    main: ./cmd/gocode/
-    binary: gocode
+  - id: perrin
+    main: ./cmd/perrin/
+    binary: perrin
     env:
       - CGO_ENABLED=0
     flags:
@@ -22,7 +22,7 @@ builds:
       - -X main.version={{.Version}}
       - -X main.commit={{.Commit}}
       - -X main.buildDate={{.Date}}
-      - -X github.com/mevarx/GoCode/internal/version.Version={{.Version}}
+      - -X github.com/mevarx/Perrin/internal/version.Version={{.Version}}
     goos:
       - linux
       - darwin

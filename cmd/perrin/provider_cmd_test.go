@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mevarx/GoCode/internal/config"
-	"github.com/mevarx/GoCode/internal/provider"
+	"github.com/mevarx/Perrin/internal/config"
+	"github.com/mevarx/Perrin/internal/provider"
 )
 
 func TestAddCustomProvider(t *testing.T) {

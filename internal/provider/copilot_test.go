@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mevarx/GoCode/internal/config"
+	"github.com/mevarx/Perrin/internal/config"
 )
 
 // Points exchange and chat at one test server; returns exchange count.
@@ -48,7 +48,7 @@ func newCopilotTestProvider(t *testing.T, exchange http.HandlerFunc, chat http.H
 	})
 
 	p := NewCopilotProvider(config.CopilotConfig{
-		OAuthTokenEnv:       "GOCODE_TEST_COPILOT_TOKEN",
+		OAuthTokenEnv:       "PERRIN_TEST_COPILOT_TOKEN",
 		DefaultModel:        "gpt-4.1",
 		EditorVersion:       "vscode/1.111.0",
 		EditorPluginVersion: "copilot-chat/0.40.0",
@@ -62,7 +62,7 @@ func newCopilotTestProvider(t *testing.T, exchange http.HandlerFunc, chat http.H
 		}
 		return validCopilotAPIURL(u)
 	}
-	t.Setenv("GOCODE_TEST_COPILOT_TOKEN", "ghu_test_token_value")
+	t.Setenv("PERRIN_TEST_COPILOT_TOKEN", "ghu_test_token_value")
 
 	return p, &exchangeCount
 }
@@ -166,7 +166,7 @@ func TestCopilotReExchangesWhenOAuthTokenRotates(t *testing.T) {
 	if _, err := p.Models(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("GOCODE_TEST_COPILOT_TOKEN", "ghu_rotated_token_value")
+	t.Setenv("PERRIN_TEST_COPILOT_TOKEN", "ghu_rotated_token_value")
 	if _, err := p.Models(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -201,13 +201,13 @@ func TestCopilotStreamSendsBearerJWTToDynamicBaseURL(t *testing.T) {
 	})
 
 	p := NewCopilotProvider(config.CopilotConfig{
-		OAuthTokenEnv: "GOCODE_TEST_COPILOT_TOKEN",
+		OAuthTokenEnv: "PERRIN_TEST_COPILOT_TOKEN",
 		DefaultModel:  "gpt-4.1",
 	})
 	p.client = server.Client()
 	p.tokenURL = server.URL + "/copilot_internal/v2/token"
 	p.allowAPIURL = func(u *url.URL) bool { return u != nil && u.Host == server.Listener.Addr().String() }
-	t.Setenv("GOCODE_TEST_COPILOT_TOKEN", "ghu_test_token_value")
+	t.Setenv("PERRIN_TEST_COPILOT_TOKEN", "ghu_test_token_value")
 
 	ch, err := p.Stream(context.Background(), "gpt-4.1", []Message{{Role: "user", Content: "hi"}}, nil)
 	if err != nil {
@@ -247,21 +247,21 @@ func isolateConfigDir(t *testing.T) {
 
 func TestCopilotErrorsWhenNoOAuthToken(t *testing.T) {
 	isolateConfigDir(t)
-	p := NewCopilotProvider(config.CopilotConfig{OAuthTokenEnv: "GOCODE_TEST_MISSING_TOKEN"})
-	t.Setenv("GOCODE_TEST_MISSING_TOKEN", "")
+	p := NewCopilotProvider(config.CopilotConfig{OAuthTokenEnv: "PERRIN_TEST_MISSING_TOKEN"})
+	t.Setenv("PERRIN_TEST_MISSING_TOKEN", "")
 
 	_, err := p.Models(context.Background())
 	if err == nil {
 		t.Fatal("expected an error when no GitHub token is configured")
 	}
-	if !strings.Contains(err.Error(), "gocode auth copilot") {
+	if !strings.Contains(err.Error(), "perrin auth copilot") {
 		t.Errorf("error should tell the user how to log in, got %q", err)
 	}
 }
 
 // HasToken must see the saved file, not just env.
 func TestCopilotHasTokenSeesSavedTokenFile(t *testing.T) {
-	envName := "GOCODE_TEST_COPILOT_TOKEN"
+	envName := "PERRIN_TEST_COPILOT_TOKEN"
 	t.Setenv(envName, "")
 
 	isolateConfigDir(t)
@@ -280,7 +280,7 @@ func TestCopilotHasTokenSeesSavedTokenFile(t *testing.T) {
 	}
 
 	if !p.HasToken() {
-		t.Error("HasToken must see a token saved by `gocode auth copilot`")
+		t.Error("HasToken must see a token saved by `perrin auth copilot`")
 	}
 	// Saved token must be trimmed.
 	if got := p.oauthToken(); got != "ghu_saved_token_value" {
@@ -290,7 +290,7 @@ func TestCopilotHasTokenSeesSavedTokenFile(t *testing.T) {
 
 // Env wins over saved file so stale login can be overridden without device flow.
 func TestCopilotEnvTokenOverridesSavedFile(t *testing.T) {
-	envName := "GOCODE_TEST_COPILOT_TOKEN"
+	envName := "PERRIN_TEST_COPILOT_TOKEN"
 	isolateConfigDir(t)
 
 	path := config.CopilotTokenPath()
@@ -331,10 +331,10 @@ func TestCopilotRejectsUntrustedAPIBaseURL(t *testing.T) {
 		})
 	})
 
-	p := NewCopilotProvider(config.CopilotConfig{OAuthTokenEnv: "GOCODE_TEST_COPILOT_TOKEN"})
+	p := NewCopilotProvider(config.CopilotConfig{OAuthTokenEnv: "PERRIN_TEST_COPILOT_TOKEN"})
 	p.client = server.Client()
 	p.tokenURL = server.URL + "/copilot_internal/v2/token"
-	t.Setenv("GOCODE_TEST_COPILOT_TOKEN", "ghu_test_token_value")
+	t.Setenv("PERRIN_TEST_COPILOT_TOKEN", "ghu_test_token_value")
 
 	if _, err := p.Models(context.Background()); err == nil {
 		t.Fatal("expected an untrusted API host to be rejected")
@@ -412,11 +412,11 @@ func TestCopilotModelsFailureSurfaced(t *testing.T) {
 		fmt.Fprintln(w, `{"error":"upstream down"}`)
 	})
 
-	p := NewCopilotProvider(config.CopilotConfig{OAuthTokenEnv: "GOCODE_TEST_COPILOT_TOKEN"})
+	p := NewCopilotProvider(config.CopilotConfig{OAuthTokenEnv: "PERRIN_TEST_COPILOT_TOKEN"})
 	p.client = server.Client()
 	p.tokenURL = server.URL + "/copilot_internal/v2/token"
 	p.allowAPIURL = func(u *url.URL) bool { return u != nil && u.Host == server.Listener.Addr().String() }
-	t.Setenv("GOCODE_TEST_COPILOT_TOKEN", "ghu_test_token_value")
+	t.Setenv("PERRIN_TEST_COPILOT_TOKEN", "ghu_test_token_value")
 
 	if _, err := p.Models(context.Background()); err == nil {
 		t.Fatal("Models must surface a failure instead of returning a canned list")
@@ -447,11 +447,11 @@ func TestCopilotStream401InvalidatesCachedToken(t *testing.T) {
 		fmt.Fprintln(w, `data: [DONE]`)
 	})
 
-	p := NewCopilotProvider(config.CopilotConfig{OAuthTokenEnv: "GOCODE_TEST_COPILOT_TOKEN"})
+	p := NewCopilotProvider(config.CopilotConfig{OAuthTokenEnv: "PERRIN_TEST_COPILOT_TOKEN"})
 	p.client = server.Client()
 	p.tokenURL = server.URL + "/copilot_internal/v2/token"
 	p.allowAPIURL = func(u *url.URL) bool { return u != nil && u.Host == server.Listener.Addr().String() }
-	t.Setenv("GOCODE_TEST_COPILOT_TOKEN", "ghu_test_token_value")
+	t.Setenv("PERRIN_TEST_COPILOT_TOKEN", "ghu_test_token_value")
 
 	ch, err := p.Stream(context.Background(), "gpt-4.1", []Message{{Role: "user", Content: "hi"}}, nil)
 	if err != nil {
@@ -485,10 +485,10 @@ func TestCopilotSurfacesNoSubscriptionError(t *testing.T) {
 		fmt.Fprintln(w, `{"message":"no active subscription"}`)
 	})
 
-	p := NewCopilotProvider(config.CopilotConfig{OAuthTokenEnv: "GOCODE_TEST_COPILOT_TOKEN"})
+	p := NewCopilotProvider(config.CopilotConfig{OAuthTokenEnv: "PERRIN_TEST_COPILOT_TOKEN"})
 	p.client = server.Client()
 	p.tokenURL = server.URL + "/copilot_internal/v2/token"
-	t.Setenv("GOCODE_TEST_COPILOT_TOKEN", "ghu_test_token_value")
+	t.Setenv("PERRIN_TEST_COPILOT_TOKEN", "ghu_test_token_value")
 
 	_, _, err := p.token(context.Background())
 	if err == nil {
@@ -509,10 +509,10 @@ func TestCopilotRejectsEmptyToken(t *testing.T) {
 		fmt.Fprintln(w, `{"token":"","expires_at":1234567890}`)
 	})
 
-	p := NewCopilotProvider(config.CopilotConfig{OAuthTokenEnv: "GOCODE_TEST_COPILOT_TOKEN"})
+	p := NewCopilotProvider(config.CopilotConfig{OAuthTokenEnv: "PERRIN_TEST_COPILOT_TOKEN"})
 	p.client = server.Client()
 	p.tokenURL = server.URL + "/copilot_internal/v2/token"
-	t.Setenv("GOCODE_TEST_COPILOT_TOKEN", "ghu_test_token_value")
+	t.Setenv("PERRIN_TEST_COPILOT_TOKEN", "ghu_test_token_value")
 
 	if _, _, err := p.token(context.Background()); err == nil {
 		t.Fatal("an empty token must be an error, not a usable credential")

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/mevarx/GoCode/internal/provider"
+	"github.com/mevarx/Perrin/internal/provider"
 )
 
 // DefaultMaxToolIterations bounds provider round-trips per turn; without it a model
@@ -185,5 +185,5 @@ func (g *LoopGuard) Summary() string {
 	if g.iterations >= g.maxIterations() {
 		parts = append(parts, "at iteration limit")
 	}
-	return "[GoCode] " + strings.Join(parts, ", ") + "."
+	return "[Perrin] " + strings.Join(parts, ", ") + "."
 }

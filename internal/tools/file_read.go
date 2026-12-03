@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/mevarx/GoCode/internal/ignore"
+	"github.com/mevarx/Perrin/internal/ignore"
 )
 
 type FileReadTool struct {
@@ -102,7 +102,7 @@ func (f *FileReadTool) Execute(ctx context.Context, args json.RawMessage) (Resul
 			}
 		}
 	} else if f.IgnoreMatcher != nil && f.IgnoreMatcher.IsIgnored(path, info.IsDir()) {
-		return Result{Error: fmt.Sprintf("file %s is ignored by ignore rules (.gocodeignore/.gitignore)", path)}, nil
+		return Result{Error: fmt.Sprintf("file %s is ignored by ignore rules (.perrinignore/.gitignore)", path)}, nil
 	}
 
 	if info.IsDir() {

@@ -10,7 +10,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/mevarx/GoCode/internal/agent"
+	"github.com/mevarx/Perrin/internal/agent"
 )
 
 type agentSubagentMsg struct {

@@ -1,4 +1,4 @@
-module github.com/mevarx/GoCode
+module github.com/mevarx/Perrin
 
 // Pinned to go1.26.11: go1.26.8 carries standard-library advisories reachable
 // from this module's HTTP client (GO-2026-6859, -6809, -6617, -6613, -6612,

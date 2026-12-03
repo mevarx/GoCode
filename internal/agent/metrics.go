@@ -5,7 +5,7 @@ import (
 	"math"
 	"time"
 
-	"github.com/mevarx/GoCode/internal/provider"
+	"github.com/mevarx/Perrin/internal/provider"
 )
 
 // TurnMetrics is the observable summary of one turn, emitted with

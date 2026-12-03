@@ -11,11 +11,11 @@ import (
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/mevarx/GoCode/internal/agent"
-	"github.com/mevarx/GoCode/internal/hooks"
-	"github.com/mevarx/GoCode/internal/provider"
-	"github.com/mevarx/GoCode/internal/pubsub"
-	"github.com/mevarx/GoCode/internal/tools"
+	"github.com/mevarx/Perrin/internal/agent"
+	"github.com/mevarx/Perrin/internal/hooks"
+	"github.com/mevarx/Perrin/internal/provider"
+	"github.com/mevarx/Perrin/internal/pubsub"
+	"github.com/mevarx/Perrin/internal/tools"
 )
 
 // ThemeSettings is the [tui] theme configuration handed to the UI.
@@ -248,9 +248,9 @@ func toTeaMsg(ev agent.LoopEvent) tea.Msg {
 	case agent.EventToolResult:
 		return agentToolMsg{name: ev.Tool, result: ev.Text, isError: ev.IsError, toolCallID: ev.ToolCallID, diff: ev.Diff}
 	case agent.EventError:
-		return agentToolMsg{name: "GoCode", result: ev.Text, isError: true}
+		return agentToolMsg{name: "Perrin", result: ev.Text, isError: true}
 	case agent.EventNotice:
-		return agentToolMsg{name: "GoCode", result: ev.Text, steeringApplied: ev.Text == agent.SteeringNotice}
+		return agentToolMsg{name: "Perrin", result: ev.Text, steeringApplied: ev.Text == agent.SteeringNotice}
 	case agent.EventExit:
 		return agentExitMsg{notice: ev.Text}
 	case agent.EventSubagentUpdate:
@@ -420,7 +420,7 @@ func runEngineGoroutine(
 			// preserving the v0.7.5 record order (Observe was synchronous).
 			waitForTurnEnd(ctx, turnEnd)
 			if err != nil && !agent.IsExitRequest(err) {
-				sendMsg(ctx, outputCh, agentToolMsg{name: "GoCode", result: err.Error(), isError: true})
+				sendMsg(ctx, outputCh, agentToolMsg{name: "Perrin", result: err.Error(), isError: true})
 			}
 			sendMsg(ctx, outputCh, agentDoneMsg{err: err})
 

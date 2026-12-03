@@ -1,6 +1,6 @@
 # Architecture
 
-GoCode is a single Go binary that runs one agent engine behind three front-ends: a
+Perrin is a single Go binary that runs one agent engine behind three front-ends: a
 Bubble Tea TUI, a plain terminal REPL, and a JSONL headless protocol. This page
 describes how the pieces fit together as the binary behaves today. For the user-facing knobs referenced
 here, see [configuration.md](configuration.md); for providers see
@@ -22,12 +22,12 @@ contract see [hooks.md](hooks.md); for the threat model see
 
 | Package | Responsibility |
 | :-- | :-- |
-| `cmd/gocode` | Cobra CLI: flags, subcommands (`doctor`, `logs`, `mcp`, `provider`, `auth`, `session`), wiring of config → providers → tools → hooks → loop → front-end; headless JSONL protocol; session-lifecycle hook firing. |
+| `cmd/perrin` | Cobra CLI: flags, subcommands (`doctor`, `logs`, `mcp`, `provider`, `auth`, `session`), wiring of config → providers → tools → hooks → loop → front-end; headless JSONL protocol; session-lifecycle hook firing. |
 | `internal/agent` | The engine: turn lifecycle, queued-turn dispatch, provider rounds, steering, tool batches, loop guard (iteration/repeat/signature stops), context budget/truncation/repair/anchored compaction, hook wiring, prompt assembly, slash-command registry, turn metrics, debounced persistence. |
 | `internal/config` | Platform directories, TOML loading with strict key checking, defaults, base-URL validation, theme-name and permission-mode validation, hook-config normalization, secret-env enumeration. |
 | `internal/eval` | Deterministic, network-free evaluation harness that scripts a provider to exercise tool dispatch, approvals, truncation, compaction and workspace-scoped resume (`make eval`). |
 | `internal/hooks` | hook engine: 13 events, Claude Code-compatible stdin/stdout JSON, exit-code semantics (0/2/49/other), parallel execution with per-hook timeouts, config-order aggregation. See [hooks.md](hooks.md). |
-| `internal/ignore` | `.gocodeignore` / `.gitignore` matching (gitignore semantics) and the sensitive-file pattern set. |
+| `internal/ignore` | `.perrinignore` / `.gitignore` matching (gitignore semantics) and the sensitive-file pattern set. |
 | `internal/mcp` | MCP client and manager: stdio JSON-RPC 2.0, tool discovery/caps, on-demand restart, scrubbed child environment. |
 | `internal/provider` | Provider implementations and registry: OpenAI-compatible gateway proxy, native Anthropic, GitHub Copilot, local Ollama, retry transport, context-window table. |
 | `internal/pubsub` | generic event bus: `Broker[T]` with lossy, must-deliver and coalescing delivery classes; typed wire vocabulary for process boundaries. |
@@ -37,7 +37,7 @@ contract see [hooks.md](hooks.md); for the threat model see
 | `internal/tui` | Bubble Tea v2 interface: theme system, sidebar/gutter layout, glamour markdown and banded diffs, tool cards, dialogs/badges/toasts, focus model and keymap table, completions and persistent history, shared generation clock and scramble spinner, render cache and coalesced flushing. |
 | `internal/version` | Build version placeholder, injected at link time by releases. |
 
-**`cmd/gocode`** owns process startup and nothing else. It creates the data
+**`cmd/perrin`** owns process startup and nothing else. It creates the data
 directories, opens the log, loads config (or `--config <path>`), builds the
 provider registry (Ollama plus 17 OpenAI-compatible gateways plus native
 Anthropic, Copilot, and any custom endpoints), opens the session store unless
@@ -70,7 +70,7 @@ provider with canned streams so approval gating, tool dispatch, truncation,
 compaction and workspace-scoped resume can be asserted without credentials or a
 network; `make eval` runs it.
 
-**`internal/ignore`** loads the first `.gocodeignore` (or `.gitignore`) found
+**`internal/ignore`** loads the first `.perrinignore` (or `.gitignore`) found
 walking up from the workspace root and matches paths with gitignore semantics.
 Case is folded on Windows and macOS. It also defines the built-in sensitive
 patterns (`.env*`, SSH keys, certificates, cloud credential files, token files)
@@ -128,7 +128,7 @@ owns rendering, input editing, overlays, and animation. See
 ## One turn, end to end
 
 ```text
-gocode [--provider P] [--model M] [--yolo] [--tui=false | --headless]
+perrin [--provider P] [--model M] [--yolo] [--tui=false | --headless]
  │
  ├── TUI (Bubble Tea) ─────┐
  ├── plain REPL ───────────┤ all three enter through the dispatch gate
@@ -291,7 +291,7 @@ goroutine that drains the FIFO — one full turn machinery per prompt, re-draini
 stale cancels and orphaned steering between turns. The queued-pills chip above
 the prompt shows pending steering; a cancel-on-entry settlement renders a
 "queued turn cancelled before it started" system line. Headless
-(`cmd/gocode/headless.go`) queues `user` records the same way and adds a `cancel`
+(`cmd/perrin/headless.go`) queues `user` records the same way and adds a `cancel`
 input record; a cancelled parent context still exits non-zero.
 
 Steering semantics are unchanged: `steerCh` remains the foldable mid-turn lane
@@ -379,7 +379,7 @@ classes:
 (`{type, payload}`, additive only): `message`, `permission_request`,
 `permission_notification`, `permission_mode_changed`, `run_complete`, `session`,
 `agent_event`. `internal/agent/loop_bus.go` maps `LoopEvent` kinds onto delivery
-classes; `tui/run.go` and `cmd/gocode/headless.go` subscribe and fan in. Shutdown
+classes; `tui/run.go` and `cmd/perrin/headless.go` subscribe and fan in. Shutdown
 closes the broker without goroutine leaks.
 
 ### Permission service
@@ -425,7 +425,7 @@ Code-compatible payloads, exit-code semantics (0 / 2 / 49 / other), parallel
 execution with per-hook timeouts (30 s default, 1 s abandon grace), and
 config-order aggregation (deny > allow > none, halt OR, input shallow-merge,
 output last-wins). `internal/agent/loop_hooks.go` wires tool/turn/permission/
-compaction events into the loop's existing seams; `cmd/gocode/session_hooks.go`
+compaction events into the loop's existing seams; `cmd/perrin/session_hooks.go`
 fires `SessionStart`/`SessionEnd`. The full contract — events, wire format,
 aggregation, security invariant and TOML examples — is [hooks.md](hooks.md).
 
@@ -549,7 +549,7 @@ session before the request path runs.
 1. Base instructions (role, workspace boundary, sensitive files, tool usage,
  planning, scratchpad, verification, untrusted-data rule).
 2. `## Project Context (untrusted repository data)` — the first `AGENTS.md`,
- `.gocode/AGENTS.md` or `docs/AGENTS.md` found walking up from the workspace.
+ `.perrin/AGENTS.md` or `docs/AGENTS.md` found walking up from the workspace.
 3. `## Global Context (untrusted user data)` — `CONTEXT.md` in the config
  directory.
 4. `## Session State (dynamic)` — environment (OS/arch, workspace, git branch read
@@ -563,7 +563,7 @@ prefix stable.
 ## TUI architecture
 
 The TUI is a Bubble Tea v2 program that owns no agent logic. Its visual language
-was rebuilt while preserving GoCode's render cache,
+was rebuilt while preserving Perrin's render cache,
 coalescing, motion gate, approval-priority overlays and steering.
 
 ### Themes
@@ -572,7 +572,7 @@ Every colour derives from the active theme's semantic tokens — 40 roles plus a
 16-slot ANSI remap. Eight built-ins ship (`oled-mono` pure-black OLED default,
 `gruvbox-dark`, `keanu`, `rose-pine`, `rose-pine-moon`, `oled-gold`,
 `oled-amber`, and `rose-pine-dawn` light); deprecated legacy names
-(`gocode-dark`, `gocode`, `charm`) resolve to `oled-mono`; user themes are
+(`perrin-dark`, `perrin`, `charm`) resolve to `oled-mono`; user themes are
 JSON override documents in the config `themes/` dir.
 `styles.go`'s `rebuildStyles()` is the one place styles are constructed; a
 switch bumps `themeGeneration`, invalidating every cached markdown render.
@@ -616,7 +616,7 @@ an undimmed backdrop (`placeModal` composites over the live chat), borderless
 buttons with mnemonic underlines, and badges whose ink obeys the contrast
 rule. The permission dialog (`approval.go`, `model.go`) offers Approve/Deny
 buttons with a **danger-biased default Deny**, `esc` = Deny, `t`/`f` diff
-split/fullscreen toggles, and keeps GoCode's `y`/`a`/`r` grant keys. **Input
+split/fullscreen toggles, and keeps Perrin's `y`/`a`/`r` grant keys. **Input
 grace** (`grace.go`) absorbs keystrokes until 425 ms of quiet passes, capped at
 1500 ms from open; each absorbed key restarts the quiet window but never
 extends past the cap; reopening the same request within 500 ms skips grace.
@@ -684,7 +684,7 @@ the whole target is shown at once. Tool-argument previews are paced by the same
 law.
 
 **Motion gate.** `[tui] motion` is `auto`, `reduced` or `off`; precedence
-`off` > `reduced` > `auto`; under `auto`, `GOCODE_REDUCED_MOTION` or
+`off` > `reduced` > `auto`; under `auto`, `PERRIN_REDUCED_MOTION` or
 `REDUCED_MOTION` set truthy resolves to reduced. Decorative motion (mascot
 springs, shimmer, scramble cycling) runs only at full motion; functional
 indicators (spinner glyph, elapsed labels) degrade to static, never disappear.
@@ -764,7 +764,7 @@ user turn and the retained tail follows, reproducing the live compacted window.
 A resumed transcript keeps its messages and scratchpad but its system prompt is
 rebuilt: the stored prompt describes the workspace it was recorded in.
 
-**Export.** `gocode session export [id]` renders Markdown or JSON to stdout or a
+**Export.** `perrin session export [id]` renders Markdown or JSON to stdout or a
 file (`--format`, `--output`, `--force`, `--no-tools`). System prompts and
 reasoning are always excluded; destinations are `0600` on POSIX and never
 overwritten without `--force`.
@@ -783,7 +783,7 @@ The full threat model is [SECURITY.md](SECURITY.md); this is the short version.
 | Child environment | Credential-shaped variables and every configured `api_key_env` are removed from shell, MCP and hook child processes; a small allowlist (`PATH`, `HOME`, `SystemRoot`, …) always survives. |
 | Redaction | Tool results, hook-added text, persisted tool-call arguments, compaction transcripts and session exports are redacted unconditionally. `[tools.shell] redact_secrets=false` only disables masking of shell output before it becomes a result. |
 | Terminal safety | All model/tool text is sanitized (`safetext`) before display, so escape sequences cannot repaint the UI or spoof a prompt. |
-| Secrets at rest | `config.toml`, `gocode.log`, `sessions.db`, prompt-history files and `copilot_token` are owner-only; directories are `0700`; base URLs must be HTTPS unless loopback. |
+| Secrets at rest | `config.toml`, `perrin.log`, `sessions.db`, prompt-history files and `copilot_token` are owner-only; directories are `0700`; base URLs must be HTTPS unless loopback. |
 
 MCP servers are untrusted child processes: their tools always require approval,
 their metadata is capped, and their environment is scrubbed — but they run with

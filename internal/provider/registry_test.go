@@ -6,7 +6,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/mevarx/GoCode/internal/config"
+	"github.com/mevarx/Perrin/internal/config"
 )
 
 func TestContextWindowDefaults(t *testing.T) {

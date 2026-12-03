@@ -101,7 +101,7 @@ func TestScrubEnvPreservesMalformedEntriesAndOrder(t *testing.T) {
 func TestShellExecDoesNotLeakSecretsToChild(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "sk-shell-leak-openai")
 	t.Setenv("MY_GATEWAY_KEY", "shell-leak-gateway")
-	t.Setenv("GOCODE_ENV_KEEP", "gocode-env-keep-value")
+	t.Setenv("PERRIN_ENV_KEEP", "perrin-env-keep-value")
 
 	tool := &ShellExecTool{Timeout: 10 * time.Second}
 	command := "env"
@@ -126,7 +126,7 @@ func TestShellExecDoesNotLeakSecretsToChild(t *testing.T) {
 			t.Errorf("shell child leaked %q; output:\n%s", leaked, res.Output)
 		}
 	}
-	if !strings.Contains(res.Output, "GOCODE_ENV_KEEP") {
+	if !strings.Contains(res.Output, "PERRIN_ENV_KEEP") {
 		t.Errorf("expected non-credential variable to reach child; output:\n%s", res.Output)
 	}
 }

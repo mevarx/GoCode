@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mevarx/GoCode/internal/provider"
-	"github.com/mevarx/GoCode/internal/tools"
+	"github.com/mevarx/Perrin/internal/provider"
+	"github.com/mevarx/Perrin/internal/tools"
 )
 
 // A session resumed from another workspace must not send its stale prompt:

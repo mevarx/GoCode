@@ -23,12 +23,12 @@ func newThemeTestModel() Model {
 	)
 }
 
-func TestGOCODETHEMEForcesPolarityTheme(t *testing.T) {
+func TestPERRINTHEMEForcesPolarityTheme(t *testing.T) {
 	restoreTheme(t)
 
-	t.Setenv("GOCODE_THEME", "light")
+	t.Setenv("PERRIN_THEME", "light")
 	if got := ApplyThemeSettings("gruvbox-dark"); got.Name != LightThemeName {
-		t.Fatalf("GOCODE_THEME=light picked %q, want %q", got.Name, LightThemeName)
+		t.Fatalf("PERRIN_THEME=light picked %q, want %q", got.Name, LightThemeName)
 	}
 	if !ActiveTheme().Light {
 		t.Error("light theme is not marked light")
@@ -37,22 +37,22 @@ func TestGOCODETHEMEForcesPolarityTheme(t *testing.T) {
 		t.Errorf("styles after light switch use bg %s, want dawn", got)
 	}
 
-	t.Setenv("GOCODE_THEME", "dark")
+	t.Setenv("PERRIN_THEME", "dark")
 	if got := ApplyThemeSettings(LightThemeName); got.Name != DefaultThemeName {
-		t.Fatalf("GOCODE_THEME=dark picked %q, want %q", got.Name, DefaultThemeName)
+		t.Fatalf("PERRIN_THEME=dark picked %q, want %q", got.Name, DefaultThemeName)
 	}
 
 	// An unrecognised value preserves the old contract: only light/dark are
 	// meaningful, everything else falls through to the configured theme.
-	t.Setenv("GOCODE_THEME", "banana")
+	t.Setenv("PERRIN_THEME", "banana")
 	if got := ApplyThemeSettings("keanu"); got.Name != "keanu" {
-		t.Fatalf("unknown GOCODE_THEME blocked the configured theme: got %q", got.Name)
+		t.Fatalf("unknown PERRIN_THEME blocked the configured theme: got %q", got.Name)
 	}
 }
 
 func TestConfiguredThemeAppliesWhenEnvIsUnset(t *testing.T) {
 	restoreTheme(t)
-	t.Setenv("GOCODE_THEME", "")
+	t.Setenv("PERRIN_THEME", "")
 
 	got := ApplyThemeSettings("rose-pine-moon")
 	if got.Name != "rose-pine-moon" {
@@ -65,7 +65,7 @@ func TestConfiguredThemeAppliesWhenEnvIsUnset(t *testing.T) {
 
 func TestUnknownThemeFallsBackToDefault(t *testing.T) {
 	restoreTheme(t)
-	t.Setenv("GOCODE_THEME", "")
+	t.Setenv("PERRIN_THEME", "")
 
 	got := ApplyThemeSettings("does-not-exist")
 	if got.Name != DefaultThemeName {

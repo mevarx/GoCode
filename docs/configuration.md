@@ -1,6 +1,6 @@
 # Configuration
 
-GoCode reads one TOML file, a set of CLI flags, and a small set of environment
+Perrin reads one TOML file, a set of CLI flags, and a small set of environment
 variables. Every key below is the complete surface: anything else is rejected
 at load time. For how these settings affect behavior, see
 [architecture.md](architecture.md); for provider-specific setup, see
@@ -32,13 +32,13 @@ earlier for existing keys, `Unreleased` for the latest additions.
 
 | Purpose | Linux / macOS | Windows |
 | :-- | :-- | :-- |
-| Config file | `~/.config/gocode/config.toml` | `%APPDATA%\gocode\config.toml` |
-| User themes | `~/.config/gocode/themes/*.json` | `%APPDATA%\gocode\themes\*.json` |
-| Prompt history | `~/.config/gocode/history/<sha8>.json` | `%APPDATA%\gocode\history\<sha8>.json` |
-| Project/global context | `~/.config/gocode/CONTEXT.md` | `%APPDATA%\gocode\CONTEXT.md` |
-| Copilot token | `~/.config/gocode/copilot_token` | `%APPDATA%\gocode\copilot_token` |
-| Sessions | `~/.local/share/gocode/sessions/sessions.db` | `%LOCALAPPDATA%\gocode\sessions\sessions.db` |
-| Log | `~/.local/share/gocode/logs/gocode.log` | `%LOCALAPPDATA%\gocode\logs\gocode.log` |
+| Config file | `~/.config/perrin/config.toml` | `%APPDATA%\perrin\config.toml` |
+| User themes | `~/.config/perrin/themes/*.json` | `%APPDATA%\perrin\themes\*.json` |
+| Prompt history | `~/.config/perrin/history/<sha8>.json` | `%APPDATA%\perrin\history\<sha8>.json` |
+| Project/global context | `~/.config/perrin/CONTEXT.md` | `%APPDATA%\perrin\CONTEXT.md` |
+| Copilot token | `~/.config/perrin/copilot_token` | `%APPDATA%\perrin\copilot_token` |
+| Sessions | `~/.local/share/perrin/sessions/sessions.db` | `%LOCALAPPDATA%\perrin\sessions\sessions.db` |
+| Log | `~/.local/share/perrin/logs/perrin.log` | `%LOCALAPPDATA%\perrin\logs\perrin.log` |
 
 `XDG_CONFIG_HOME` and `XDG_DATA_HOME` override the Unix bases. Data directories
 are created `0700`, and the config file, log file, session database (plus its WAL
@@ -60,7 +60,7 @@ defaults and create it when they save.
 4. Validate `[tui] motion` (`auto`, `reduced` or `off`; empty means `auto`;
    anything else is an error).
 5. Validate `[tui] active_theme` (letters, digits, `-`, `_`, `.`; at most 64
-   characters; empty means the default `gocode-dark`). Whether the name
+   characters; empty means the default `perrin-dark`). Whether the name
    actually resolves is checked at startup, where an unknown theme logs a
    warning and falls back to the default — see [themes.md](themes.md).
 6. Validate `[permissions] mode` (`normal` or `yolo`, case-insensitive; empty
@@ -98,7 +98,7 @@ Anthropic (all v0.7.5):
 | Key | Type | Default | Meaning |
 | :-- | :-- | :-- | :-- |
 | `base_url` | string | per provider | Endpoint root. The proxy appends `/chat/completions` (or `/messages` for Anthropic) and `/models`. Validated as described above. |
-| `api_key` | string | `""` | Inline key. Stored in plaintext; `gocode doctor` warns. Prefer `api_key_env`. |
+| `api_key` | string | `""` | Inline key. Stored in plaintext; `perrin doctor` warns. Prefer `api_key_env`. |
 | `api_key_env` | string | per provider | Name of the environment variable holding the key. Only the name is stored. |
 | `default_model` | string | per provider | Model id sent when neither `--model` nor a resumed session selects one. |
 
@@ -148,7 +148,7 @@ Built-in defaults:
 
 Custom endpoints use the same four gateway keys (`base_url`, `api_key`,
 `api_key_env`, `default_model`) and are normally written by
-`gocode provider add` (v0.7.5). Rules enforced when the config is loaded:
+`perrin provider add` (v0.7.5). Rules enforced when the config is loaded:
 
 - `<name>` must be **lowercase** and match `[a-z][a-z0-9_-]{0,31}`.
 - `base_url` is required and validated (HTTPS unless loopback).
@@ -222,9 +222,9 @@ The per-model budget override is `[tools] max_context_tokens` (above).
 
 | Key | Type | Default | Added | Meaning |
 | :-- | :-- | :-- | :-- | :-- |
-| `motion` | string | `"auto"` | v0.7.5 | `auto` follows the terminal's reduced-motion signal (`GOCODE_REDUCED_MOTION` / `REDUCED_MOTION`); `reduced` stops decorative motion; `off` is the strictest. Functional indicators (spinner glyph, elapsed time) degrade to static instead of disappearing. |
+| `motion` | string | `"auto"` | v0.7.5 | `auto` follows the terminal's reduced-motion signal (`PERRIN_REDUCED_MOTION` / `REDUCED_MOTION`); `reduced` stops decorative motion; `off` is the strictest. Functional indicators (spinner glyph, elapsed time) degrade to static instead of disappearing. |
 | `smooth_streaming` | bool | `false` | v0.7.5 (default flipped to `false`) | Opt-in pacing of streamed text and tool-argument previews into the transcript. The default renders on arrival; set `true` to pace bursts. Pacing also requires full motion. |
-| `active_theme` | string | `"oled-mono"` | Unreleased | Built-in or user theme name; case-insensitive. Deprecated aliases (`gocode-dark`, `gocode`, `charm`) resolve to `oled-mono`. Validated at load; an unknown name logs a warning at startup and falls back to the default. `GOCODE_THEME=light|dark` overrides it. See [themes.md](themes.md). |
+| `active_theme` | string | `"oled-mono"` | Unreleased | Built-in or user theme name; case-insensitive. Deprecated aliases (`perrin-dark`, `perrin`, `charm`) resolve to `oled-mono`. Validated at load; an unknown name logs a warning at startup and falls back to the default. `PERRIN_THEME=light|dark` overrides it. See [themes.md](themes.md). |
 | `transparent` | bool | `false` | Unreleased | Skip painting the app background so the terminal's own background shows through. |
 
 ## `[hooks]`
@@ -274,16 +274,16 @@ request_timeout_seconds = 60
 LOG_LEVEL = "warn"
 ```
 
-`gocode mcp add <name> <command> [args...]` writes `command` and `args` only; set
+`perrin mcp add <name> <command> [args...]` writes `command` and `args` only; set
 `env` and the timeout by editing the file.
 
 ## CLI flags
 
-Re-derived from `cmd/gocode/main.go` and the subcommand files. There is **no
-`--theme` flag**: theme selection is `[tui] active_theme`, `GOCODE_THEME`, or
+Re-derived from `cmd/perrin/main.go` and the subcommand files. There is **no
+`--theme` flag**: theme selection is `[tui] active_theme`, `PERRIN_THEME`, or
 the in-app picker (`Ctrl+T`).
 
-### Root command (`gocode`)
+### Root command (`perrin`)
 
 | Flag | Type | Default | Added | Meaning |
 | :-- | :-- | :-- | :-- | :-- |
@@ -304,56 +304,56 @@ the in-app picker (`Ctrl+T`).
 
 | Command | Flags | Meaning |
 | :-- | :-- | :-- |
-| `gocode doctor` | — | Health-check configured providers, inline-key warnings, session-storage permissions. |
-| `gocode logs` | `--tail`, `-n` (int, default 50); `--follow`, `-f` (bool) | View or follow the application log without loading it whole. |
-| `gocode mcp add <name> <command> [args...]` | GoCode's own `--config`/`--verbose` must come **before** the server name; `--` ends GoCode's flags | Add or update an MCP server. Flag parsing is disabled for the server command, so server flags pass through verbatim. |
-| `gocode mcp list` / `gocode mcp remove <name>` | — | List or remove configured MCP servers. |
-| `gocode session export [session_id]` | `--format`, `-f` (string, default `markdown`; or `json`); `--output`, `-o` (string, default stdout); `--force` (bool); `--no-tools` (bool) | Export a transcript. System prompts and reasoning are always excluded; destinations are `0600` and never overwritten without `--force`. |
-| `gocode provider add <name>` | `--base-url`, `--api-key-env`, `--model` (strings) | Add a custom OpenAI-compatible endpoint (writes `[provider.custom.<name>]`). |
-| `gocode provider list` / `gocode provider remove <name>` | — | List or remove custom endpoints. |
-| `gocode auth copilot` | `--client-id` (string, required); `--timeout` (duration, default `10m`) | GitHub Copilot OAuth device flow; saves the token file. |
+| `perrin doctor` | — | Health-check configured providers, inline-key warnings, session-storage permissions. |
+| `perrin logs` | `--tail`, `-n` (int, default 50); `--follow`, `-f` (bool) | View or follow the application log without loading it whole. |
+| `perrin mcp add <name> <command> [args...]` | Perrin's own `--config`/`--verbose` must come **before** the server name; `--` ends Perrin's flags | Add or update an MCP server. Flag parsing is disabled for the server command, so server flags pass through verbatim. |
+| `perrin mcp list` / `perrin mcp remove <name>` | — | List or remove configured MCP servers. |
+| `perrin session export [session_id]` | `--format`, `-f` (string, default `markdown`; or `json`); `--output`, `-o` (string, default stdout); `--force` (bool); `--no-tools` (bool) | Export a transcript. System prompts and reasoning are always excluded; destinations are `0600` and never overwritten without `--force`. |
+| `perrin provider add <name>` | `--base-url`, `--api-key-env`, `--model` (strings) | Add a custom OpenAI-compatible endpoint (writes `[provider.custom.<name>]`). |
+| `perrin provider list` / `perrin provider remove <name>` | — | List or remove custom endpoints. |
+| `perrin auth copilot` | `--client-id` (string, required); `--timeout` (duration, default `10m`) | GitHub Copilot OAuth device flow; saves the token file. |
 
 ## Environment variables
 
 | Variable | Effect |
 | :-- | :-- |
-| `GOCODE_THEME` | `light` selects the `rose-pine-dawn` theme, `dark` selects `oled-mono`, overriding `[tui] active_theme`. Any other value is ignored. Light mode is a theme — the UI never queries the terminal's background. |
-| `GOCODE_REDUCED_MOTION`, `REDUCED_MOTION` | Any value except empty/`0`/`false`/`no`/`off` asks `motion = "auto"` to resolve to reduced. |
+| `PERRIN_THEME` | `light` selects the `rose-pine-dawn` theme, `dark` selects `oled-mono`, overriding `[tui] active_theme`. Any other value is ignored. Light mode is a theme — the UI never queries the terminal's background. |
+| `PERRIN_REDUCED_MOTION`, `REDUCED_MOTION` | Any value except empty/`0`/`false`/`no`/`off` asks `motion = "auto"` to resolve to reduced. |
 | `NO_COLOR` | Any non-empty value disables colour; it wins over `CLICOLOR_FORCE`. |
 | `CLICOLOR_FORCE` | Any value except empty/`0` forces colour even on a pipe. |
 | `TERM` | `dumb` disables colour and escape-sequence rendering. |
-| `GOCODE_EVENT`, `GOCODE_SESSION_ID`, `GOCODE_CWD`, `GOCODE_PROJECT_DIR`, `CLAUDE_PROJECT_DIR`, `GOCODE_TOOL_NAME`, `GOCODE_TOOL_INPUT_COMMAND`, `GOCODE_TOOL_INPUT_FILE_PATH` | Set by GoCode **for hook child processes only** (Unreleased) — see [hooks.md](hooks.md#what-a-hook-receives). |
+| `PERRIN_EVENT`, `PERRIN_SESSION_ID`, `PERRIN_CWD`, `PERRIN_PROJECT_DIR`, `CLAUDE_PROJECT_DIR`, `PERRIN_TOOL_NAME`, `PERRIN_TOOL_INPUT_COMMAND`, `PERRIN_TOOL_INPUT_FILE_PATH` | Set by Perrin **for hook child processes only** (Unreleased) — see [hooks.md](hooks.md#what-a-hook-receives). |
 | `OLLAMA_HOST` | Ollama endpoint when `[provider.ollama] host` is empty. Bare hosts mean HTTP (except `ollama.com`, which means HTTPS); `http`/`https` select ports 80/443; a path after the first `/` becomes the URL path; unparsable values fall back to `127.0.0.1:11434`. |
 | `OLLAMA_AUTH` | Non-empty enables ed25519 request signing; unparsable values count as enabled. Requests to `ollama.com` are always signed. |
 | `GITHUB_COPILOT_TOKEN` | GitHub OAuth token for Copilot (unless `oauth_token_env` renames it). The saved token file is used when this is empty. |
 | `OPENAI_API_KEY`, `GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, `DASHSCOPE_API_KEY`, `MOONSHOT_API_KEY`, `HERMES_API_SERVER_KEY`, `XAI_API_KEY`, `MISTRAL_API_KEY`, `MINIMAX_API_KEY`, `DEEPSEEK_API_KEY`, `TOGETHER_API_KEY`, `FIREWORKS_API_KEY`, `CEREBRAS_API_KEY`, `ZHIPU_API_KEY`, `NVIDIA_API_KEY` | Default key variables for the built-in providers. Changing `api_key_env` changes which name is read. |
 | `APPDATA`, `LOCALAPPDATA`, `USERPROFILE`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME` | Platform directory bases (see below). |
 
-There is no `GOCODE_CONFIG`, `GOCODE_MODEL` or `GOCODE_HOME`; use `--config`,
+There is no `PERRIN_CONFIG`, `PERRIN_MODEL` or `PERRIN_HOME`; use `--config`,
 `--model` and the platform directories.
 
 ## Platform paths
 
 | | Windows | Linux / macOS |
 | :-- | :-- | :-- |
-| Config dir | `%APPDATA%\gocode` (fallback `%USERPROFILE%\AppData\Roaming\gocode`) | `$XDG_CONFIG_HOME/gocode` or `~/.config/gocode` |
-| Data dir | `%LOCALAPPDATA%\gocode` (fallback `%USERPROFILE%\AppData\Local\gocode`) | `$XDG_DATA_HOME/gocode` or `~/.local/share/gocode` |
+| Config dir | `%APPDATA%\perrin` (fallback `%USERPROFILE%\AppData\Roaming\perrin`) | `$XDG_CONFIG_HOME/perrin` or `~/.config/perrin` |
+| Data dir | `%LOCALAPPDATA%\perrin` (fallback `%USERPROFILE%\AppData\Local\perrin`) | `$XDG_DATA_HOME/perrin` or `~/.local/share/perrin` |
 | User themes | `<config>\themes\<name>.json` | `<config>/themes/<name>.json` |
 | Prompt history | `<config>\history\<sha8-of-workspace>.json` | `<config>/history/<sha8-of-workspace>.json` |
 | Sessions | `<data>\sessions\sessions.db` (+ `-wal`, `-shm`) | `<data>/sessions/sessions.db` (+ `-wal`, `-shm`) |
-| Logs | `<data>\logs\gocode.log` | `<data>/logs/gocode.log` |
+| Logs | `<data>\logs\perrin.log` | `<data>/logs/perrin.log` |
 
 Prompt history (Unreleased) is per workspace: the file name is the first 8 hex chars of
 the workspace path's SHA-256, bounded at 200 entries, written `0600`.
 
-`--verbose` also mirrors logs to stderr at debug level. `gocode logs -n 200 -f`
+`--verbose` also mirrors logs to stderr at debug level. `perrin logs -n 200 -f`
 tails the file without loading it whole.
 
 ## Complete annotated example
 
 ```toml
-# ~/.config/gocode/config.toml          (Linux / macOS)
-# %APPDATA%\gocode\config.toml          (Windows)
+# ~/.config/perrin/config.toml          (Linux / macOS)
+# %APPDATA%\perrin\config.toml          (Windows)
 
 [provider]
 default = "gemini"        # provider used when --provider is absent

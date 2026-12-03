@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mevarx/GoCode/internal/config"
+	"github.com/mevarx/Perrin/internal/config"
 )
 
 func newAnthropicTestProvider(t *testing.T, handler http.HandlerFunc) *httptest.Server {

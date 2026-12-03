@@ -7,7 +7,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 
-	"github.com/mevarx/GoCode/internal/agent"
+	"github.com/mevarx/Perrin/internal/agent"
 )
 
 // Provider stays visible on narrow bars while the redundant inline face stays removed.
@@ -33,7 +33,7 @@ func TestStatusBarShowsProviderWithoutInlineMascot(t *testing.T) {
 				t.Errorf("width %d streaming=%v: unexpected inline bracket mascot in status bar: %q",
 					w, streaming, got)
 			}
-			if strings.Contains(got, "GoCode") {
+			if strings.Contains(got, "Perrin") {
 				t.Errorf("width %d streaming=%v: fell back to the wordmark: %q",
 					w, streaming, got)
 			}

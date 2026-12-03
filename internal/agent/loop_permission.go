@@ -3,8 +3,8 @@ package agent
 import (
 	"context"
 
-	"github.com/mevarx/GoCode/internal/pubsub"
-	"github.com/mevarx/GoCode/internal/tools"
+	"github.com/mevarx/Perrin/internal/pubsub"
+	"github.com/mevarx/Perrin/internal/tools"
 )
 
 // permission bus wiring. The approval

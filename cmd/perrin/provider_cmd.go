@@ -10,8 +10,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/mevarx/GoCode/internal/config"
-	"github.com/mevarx/GoCode/internal/provider"
+	"github.com/mevarx/Perrin/internal/config"
+	"github.com/mevarx/Perrin/internal/provider"
 )
 
 var (
@@ -226,7 +226,7 @@ func runProviderList(cmd *cobra.Command, args []string) error {
 	sort.Strings(customNames)
 	fmt.Fprintln(cmd.OutOrStdout(), "Custom providers:")
 	if len(customNames) == 0 {
-		fmt.Fprintln(cmd.OutOrStdout(), "  none (use `gocode provider add` to configure one)")
+		fmt.Fprintln(cmd.OutOrStdout(), "  none (use `perrin provider add` to configure one)")
 	}
 	for _, name := range customNames {
 		endpoint := cfg.Provider.Custom[name]

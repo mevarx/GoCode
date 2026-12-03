@@ -13,7 +13,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/mevarx/GoCode/internal/config"
+	"github.com/mevarx/Perrin/internal/config"
 )
 
 // GitHub OAuth device-flow endpoints; device flow is the only way to obtain a Copilot-usable token.
@@ -99,7 +99,7 @@ func runCopilotLogin(cmd *cobra.Command, clientID string, timeout time.Duration)
 
 	fmt.Fprintf(out, "✓ GitHub Copilot authorized. Token saved to %s\n", path)
 	// The provider reads this file automatically; exporting a live credential into every shell is worse than one 0600 file.
-	fmt.Fprintf(out, "  It is picked up automatically. Run: gocode --provider copilot\n")
+	fmt.Fprintf(out, "  It is picked up automatically. Run: perrin --provider copilot\n")
 	fmt.Fprintf(out, "  (%s takes precedence if you prefer to set it.)\n", "GITHUB_COPILOT_TOKEN")
 	return nil
 }

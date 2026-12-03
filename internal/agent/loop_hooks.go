@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/mevarx/GoCode/internal/hooks"
-	"github.com/mevarx/GoCode/internal/pubsub"
-	"github.com/mevarx/GoCode/internal/safetext"
-	"github.com/mevarx/GoCode/internal/tools"
+	"github.com/mevarx/Perrin/internal/hooks"
+	"github.com/mevarx/Perrin/internal/pubsub"
+	"github.com/mevarx/Perrin/internal/safetext"
+	"github.com/mevarx/Perrin/internal/tools"
 )
 
 // hook wiring. The engine itself lives in

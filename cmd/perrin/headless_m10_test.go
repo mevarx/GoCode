@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mevarx/GoCode/internal/agent"
-	"github.com/mevarx/GoCode/internal/provider"
+	"github.com/mevarx/Perrin/internal/agent"
+	"github.com/mevarx/Perrin/internal/provider"
 )
 
 // headless contracts: queued user records run in FIFO order through the

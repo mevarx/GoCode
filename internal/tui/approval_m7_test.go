@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mevarx/GoCode/internal/tools"
+	"github.com/mevarx/Perrin/internal/tools"
 )
 
 // the bridge carries the classifier's danger reason into the modal

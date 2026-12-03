@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mevarx/GoCode/internal/config"
+	"github.com/mevarx/Perrin/internal/config"
 )
 
 // drainChunks collects a whole stream and returns every reported usage, in

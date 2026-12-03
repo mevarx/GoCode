@@ -10,9 +10,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
-	"github.com/mevarx/GoCode/internal/agent"
-	"github.com/mevarx/GoCode/internal/safetext"
-	"github.com/mevarx/GoCode/internal/session"
+	"github.com/mevarx/Perrin/internal/agent"
+	"github.com/mevarx/Perrin/internal/safetext"
+	"github.com/mevarx/Perrin/internal/session"
 )
 
 // overlayKind identifies one modal surface. The stack keeps the routing and
@@ -370,7 +370,7 @@ func (m *Model) applySessionList(msg sessionListMsg) tea.Cmd {
 				// never describe a missing store differently.
 				content = "Session store is not enabled."
 			}
-			m.addMessage(ChatMessage{Role: RoleSystem, Label: "GoCode", Content: content})
+			m.addMessage(ChatMessage{Role: RoleSystem, Label: "Perrin", Content: content})
 			m.viewport.GotoBottom()
 		}
 		return nil
@@ -381,7 +381,7 @@ func (m *Model) applySessionList(msg sessionListMsg) tea.Cmd {
 	}
 	if len(m.sessionItems) == 0 {
 		m.closeSessionPicker()
-		m.addMessage(ChatMessage{Role: RoleSystem, Label: "GoCode", Content: "No saved sessions found."})
+		m.addMessage(ChatMessage{Role: RoleSystem, Label: "Perrin", Content: "No saved sessions found."})
 		m.viewport.GotoBottom()
 		return nil
 	}
@@ -456,7 +456,7 @@ func (m *Model) updateSessionPicker(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 	case "ctrl+x":
 		if sel, ok := m.sessionPicker.SelectedItem().(SessionItem); ok {
 			if m.agentSession != nil && sel.ID == m.agentSession.ID() && m.streaming {
-				m.addMessage(ChatMessage{Role: RoleSystem, Label: "GoCode", Content: "Agent is busy, please wait..."})
+				m.addMessage(ChatMessage{Role: RoleSystem, Label: "Perrin", Content: "Agent is busy, please wait..."})
 				return *m, nil
 			}
 			m.sessionMode = sessionDeleting

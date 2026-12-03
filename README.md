@@ -1,12 +1,12 @@
 <div align="center">
 
-# GoCode
+# Perrin
 
-**A native Go AI coding agent for your terminal.**
+**An AI agent harness built around Go.**
 
-[![CI](https://github.com/mevarx/GoCode/actions/workflows/ci.yml/badge.svg)](https://github.com/mevarx/GoCode/actions/workflows/ci.yml)
-[![Go Report Card](https://goreportcard.com/badge/github.com/mevarx/GoCode)](https://goreportcard.com/report/github.com/mevarx/GoCode)
-[![Release](https://img.shields.io/github/v/release/mevarx/GoCode)](https://github.com/mevarx/GoCode/releases)
+[![CI](https://github.com/mevarx/Perrin/actions/workflows/ci.yml/badge.svg)](https://github.com/mevarx/Perrin/actions/workflows/ci.yml)
+[![Go Report Card](https://goreportcard.com/badge/github.com/mevarx/Perrin)](https://goreportcard.com/report/github.com/mevarx/Perrin)
+[![Release](https://img.shields.io/github/v/release/mevarx/Perrin)](https://github.com/mevarx/Perrin/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 [Quick Start](#quick-start) •
@@ -18,10 +18,10 @@
 </div>
 
 <p align="center">
-  <img src="assets/tui-showcase.png" alt="GoCode TUI Showcase — pixel-block mascot, live telemetry sidebar, git status, and framed composer" width="880">
+  <img src="assets/tui-showcase.png" alt="Perrin TUI Showcase — pixel-block mascot, live telemetry sidebar, git status, and framed composer" width="880">
 </p>
 
-GoCode helps you explore, write, refactor, and debug code from your command line. Connect your preferred AI provider, use a local model, and keep control over file changes and shell commands through explicit approval.
+Perrin is a Go-native AI agent harness for orchestrating tools, subagents, MCP servers, and local or cloud models from one terminal runtime. Connect your preferred AI provider, delegate multi-provider subagent workflows, and keep strict human-in-the-loop control over file changes and shell execution.
 
 - **Native Go CLI**: a self-contained executable with no separate Python or Node.js runtime required.
 - **Your choice of models**: 23 built-in provider gateways, any OpenAI-compatible endpoint, or a local backend such as Ollama or llama.cpp.
@@ -38,7 +38,7 @@ GoCode helps you explore, write, refactor, and debug code from your command line
 ### 1. Install
 
 ```bash
-npm install -g gocode-cli
+npm install -g perrin-cli
 ```
 
 <details>
@@ -46,19 +46,19 @@ npm install -g gocode-cli
 
 ```bash
 # One-shot, no install
-npx gocode-cli
-bunx gocode-cli
+npx perrin-cli
+bunx perrin-cli
 
 # Go toolchain
-go install github.com/mevarx/GoCode/cmd/gocode@latest
+go install github.com/mevarx/Perrin/cmd/perrin@latest
 
 # From source
-git clone https://github.com/mevarx/GoCode.git
-cd GoCode
-go build -o gocode ./cmd/gocode/
+git clone https://github.com/mevarx/Perrin.git
+cd Perrin
+go build -o perrin ./cmd/perrin/
 ```
 
-Pre-built binaries are available on the [Releases page](https://github.com/mevarx/GoCode/releases).
+Pre-built binaries are available on the [Releases page](https://github.com/mevarx/Perrin/releases).
 
 Building from source uses the Go version pinned in `go.mod` (1.26.11); an older installed toolchain downloads it automatically (`GOTOOLCHAIN=auto`).
 
@@ -70,36 +70,36 @@ Building from source uses the Go version pinned in `go.mod` (1.26.11); an older 
 
 ```bash
 export GEMINI_API_KEY="your-key"
-gocode --provider gemini
+perrin --provider gemini
 ```
 
 **Local model** (example: Ollama):
 
 ```bash
 ollama serve                 # in another terminal, with a model already pulled
-gocode --provider ollama
+perrin --provider ollama
 ```
 
 ### 3. Start working
 
 ```bash
-gocode
+perrin
 ```
 
-Then ask for something concrete, such as *"Find where config is loaded and explain the precedence order."* GoCode asks for confirmation before it writes files or runs commands.
+Then ask for something concrete, such as *"Find where config is loaded and explain the precedence order."* Perrin asks for confirmation before it writes files or runs commands.
 
 ### Common commands
 
 | Command | What it does |
 | :-- | :-- |
-| `gocode` | Launch and resume your last session |
-| `gocode --new` | Start a fresh session |
-| `gocode --provider <name> --model <id>` | Pick a provider and model for this run |
-| `gocode --tui=false` | Plain terminal mode, no TUI |
-| `gocode --yolo` | Skip prompts for safe calls; dangerous calls are refused (deny-list still applies) |
-| `gocode doctor` | Health-check configured providers |
-| `gocode logs --follow` | Follow live logs |
-| `gocode session export` | Export a session transcript to Markdown or JSON |
+| `perrin` | Launch and resume your last session |
+| `perrin --new` | Start a fresh session |
+| `perrin --provider <name> --model <id>` | Pick a provider and model for this run |
+| `perrin --tui=false` | Plain terminal mode, no TUI |
+| `perrin --yolo` | Skip prompts for safe calls; dangerous calls are refused (deny-list still applies) |
+| `perrin doctor` | Health-check configured providers |
+| `perrin logs --follow` | Follow live logs |
+| `perrin session export` | Export a session transcript to Markdown or JSON |
 | `/provider`, `/model` | Switch provider or model in-session |
 | `/theme [name]` | Open live theme picker or apply a theme (`oled-gold`, `oled-mono`, `oled-amber`, …) |
 | `/sessions`, `/new` | List/resume saved sessions or start fresh |
@@ -140,7 +140,7 @@ Long sessions stay usable without manual housekeeping:
 
 ### A terminal UI that keeps up
 
-- **Framed workspace, Pixel Cat companion & responsive sidebar**: centered hero card with a half-block monochrome Pixel Cat mascot and gradient `GOCODE` wordmark, live state-aware companion perched cleanly above the focus-aware composer (`ready`, `thinking`, `writing`, `running`, `done`, `stumbled`), tinted user prompt cards, 1-cell aligned edges, and a structured right sidebar (folding into a compact HUD header below 120×30) with `model`, `telemetry`, `git`, `context`, `session`, `quota`, `plan`, and `mcp` sections.
+- **Framed workspace, Pixel Cat companion & responsive sidebar**: centered hero card with a half-block monochrome Pixel Cat mascot and gradient `PERRIN` wordmark, live state-aware companion perched cleanly above the focus-aware composer (`ready`, `thinking`, `writing`, `running`, `done`, `stumbled`), tinted user prompt cards, 1-cell aligned edges, and a structured right sidebar (folding into a compact HUD header below 120×30) with `model`, `telemetry`, `git`, `context`, `session`, `quota`, `plan`, and `mcp` sections.
 - **Live telemetry & system awareness**: 20fps gradient ASCII equalizer (`▁▂▃▄▅▆▇█`) during streaming, live `tok/s` generation speed, turn timer & session uptime, OS RAM usage & battery remaining (Windows and Linux), git branch & staged/modified/untracked counts, and provider rate-limit quota remaining (`x-ratelimit-*` / `anthropic-ratelimit-*`) plus cumulative session tokens — using crisp theme-adaptive colors and monochrome glyphs.
 - **Markdown, tool cards & diffs**: assistant text renders as markdown with syntax highlighting; tool calls render as live left-railed cards (arguments stream in as the model writes them, with scramble spinner, elapsed time, and pending/running/done/error states); diffs render as tinted two-band rows.
 - **Eight built-in themes + pure monochrome `OLED Mono` default**: ships with pure-black `#000000` `oled-mono` ("OLED Mono") as the default theme alongside `gruvbox-dark`, `keanu`, `rose-pine`, `rose-pine-moon`, `rose-pine-dawn`, `oled-gold`, and `oled-amber`, plus user JSON themes. Use `/theme` (`Ctrl+T`) to preview live and persist cleanly across restarts, or `Ctrl+E` to edit any token in-app. See [docs/themes.md](docs/themes.md).
@@ -149,7 +149,7 @@ Long sessions stay usable without manual housekeeping:
 
 ### Permission modes
 
-`normal` (default) prompts before gated calls. `yolo` (`[permissions] mode = "yolo"` or `gocode --yolo`) skips prompts for non-dangerous calls and **refuses dangerous calls without asking** — a conservative classifier flags destructive shell commands and file mutations. In every mode the deny-list and secret redaction stay unconditional, and session grants (`a`) remember exact commands/arguments only.
+`normal` (default) prompts before gated calls. `yolo` (`[permissions] mode = "yolo"` or `perrin --yolo`) skips prompts for non-dangerous calls and **refuses dangerous calls without asking** — a conservative classifier flags destructive shell commands and file mutations. In every mode the deny-list and secret redaction stay unconditional, and session grants (`a`) remember exact commands/arguments only.
 
 ### Hooks
 
@@ -165,7 +165,7 @@ Full reference: [docs/hooks.md](docs/hooks.md).
 
 ### Providers
 
-Switch providers and models at any time with `/provider` and `/model`. GoCode ships with gateways for:
+Switch providers and models at any time with `/provider` and `/model`. Perrin ships with gateways for:
 
 Ollama, OpenAI, Anthropic Claude, Google Gemini, GitHub Copilot, xAI, Mistral, Mistral Vibe, MiniMax, DeepSeek, Groq, OpenRouter, Together, Fireworks, Cerebras, Zhipu, NVIDIA NIM, OpenCode Go, Command Code, Qwen, Kimi, Hermes Agent, and OmniRoute.
 
@@ -174,7 +174,7 @@ Ollama, OpenAI, Anthropic Claude, Google Gemini, GitHub Copilot, xAI, Mistral, M
 | Google Gemini | `gemini` | `GEMINI_API_KEY` |
 | Anthropic Claude | `anthropic` | `ANTHROPIC_API_KEY` |
 | OpenAI | `openai` | `OPENAI_API_KEY` |
-| GitHub Copilot | `copilot` | `GITHUB_COPILOT_TOKEN` (or `gocode auth copilot --client-id <oauth-app-id>`) |
+| GitHub Copilot | `copilot` | `GITHUB_COPILOT_TOKEN` (or `perrin auth copilot --client-id <oauth-app-id>`) |
 | xAI | `xai` | `XAI_API_KEY` |
 | Mistral | `mistral` | `MISTRAL_API_KEY` |
 | Mistral Vibe | `mistral-vibe` | `MISTRAL_API_KEY` |
@@ -200,20 +200,20 @@ Model catalogs change often. Use `/providers` to list all providers plus the act
 **Add any OpenAI-compatible endpoint** (company gateways, llama.cpp, OpenCode Zen, and others):
 
 ```bash
-gocode provider add my-gateway \
+perrin provider add my-gateway \
   --base-url https://gateway.internal/v1 \
   --api-key-env MY_GATEWAY_KEY \
   --model my-model
 
 export MY_GATEWAY_KEY="your-key"
-gocode --provider my-gateway
+perrin --provider my-gateway
 ```
 
-Only the environment-variable *name* is stored, never the key. Manage endpoints with `gocode provider list` and `gocode provider remove <name>`. Setup guides for Copilot, Hermes, llama.cpp, and OpenCode Zen are in [docs/providers.md](docs/providers.md).
+Only the environment-variable *name* is stored, never the key. Manage endpoints with `perrin provider list` and `perrin provider remove <name>`. Setup guides for Copilot, Hermes, llama.cpp, and OpenCode Zen are in [docs/providers.md](docs/providers.md).
 
 ### Local models
 
-GoCode supports offline workflows when a local model and its backend (Ollama or a llama.cpp `llama-server`) are installed, running, and configured. Nothing is sent to a cloud provider unless you select one.
+Perrin supports offline workflows when a local model and its backend (Ollama or a llama.cpp `llama-server`) are installed, running, and configured. Nothing is sent to a cloud provider unless you select one.
 
 ### Sessions
 
@@ -233,16 +233,16 @@ Export conversation transcripts from the stored SQLite history to Markdown or JS
 
 ```bash
 # Export the latest session to stdout (Markdown)
-gocode session export
+perrin session export
 
 # Export a specific session to a file
-gocode session export <session_id> --output transcript.md
+perrin session export <session_id> --output transcript.md
 
 # Export as JSON without tool calls/results
-gocode session export --format json --no-tools --output transcript.json
+perrin session export --format json --no-tools --output transcript.json
 
 # Explicitly permit overwriting an existing destination
-gocode session export --output transcript.md --force
+perrin session export --output transcript.md --force
 ```
 
 - **Formats**: Markdown (`.md`, default) and JSON (`.json`).
@@ -250,16 +250,16 @@ gocode session export --output transcript.md --force
 - **File safety**: Destination files are created with `0600` permissions on POSIX systems (owner read/write only). Existing files are never overwritten unless `--force` is provided.
 - **Tools**: Tool invocations and results are included by default; pass `--no-tools` to omit them.
 
-Sessions live at `~/.local/share/gocode/sessions/sessions.db` on Linux and macOS, and `%LOCALAPPDATA%\gocode\sessions\sessions.db` on Windows. Set `persist = false` under `[session]` to keep a conversation in memory only, with nothing written to disk.
+Sessions live at `~/.local/share/perrin/sessions/sessions.db` on Linux and macOS, and `%LOCALAPPDATA%\perrin\sessions\sessions.db` on Windows. Set `persist = false` under `[session]` to keep a conversation in memory only, with nothing written to disk.
 ### Project and global context
 
-GoCode searches the current directory and its parents for `AGENTS.md`, `.gocode/AGENTS.md`, or `docs/AGENTS.md` and injects it into the system prompt as delimited untrusted repository data (`## Project Context (untrusted repository data)`), after the safety rules; this text cannot override the approval policy.
+Perrin searches the current directory and its parents for `AGENTS.md`, `.perrin/AGENTS.md`, or `docs/AGENTS.md` and injects it into the system prompt as delimited untrusted repository data (`## Project Context (untrusted repository data)`), after the safety rules; this text cannot override the approval policy.
 
-For rules that apply to every repository, create `~/.config/gocode/CONTEXT.md` (`%APPDATA%\gocode\CONTEXT.md` on Windows).
+For rules that apply to every repository, create `~/.config/perrin/CONTEXT.md` (`%APPDATA%\perrin\CONTEXT.md` on Windows).
 
-### Ignore rules: `.gocodeignore`
+### Ignore rules: `.perrinignore`
 
-Keep sensitive files away from GoCode's file tools by adding a `.gocodeignore` to your repository root:
+Keep sensitive files away from Perrin's file tools by adding a `.perrinignore` to your repository root:
 
 ```gitignore
 .env*
@@ -269,41 +269,41 @@ secrets/
 credentials.json
 ```
 
-If `.gocodeignore` is missing, GoCode falls back to `.gitignore`. On case-insensitive filesystems (Windows and macOS), patterns match regardless of letter case, so `.ENV` is treated the same as `.env`. On Linux, matching stays case-sensitive.
+If `.perrinignore` is missing, Perrin falls back to `.gitignore`. On case-insensitive filesystems (Windows and macOS), patterns match regardless of letter case, so `.ENV` is treated the same as `.env`. On Linux, matching stays case-sensitive.
 
 ### MCP servers
 
-Extend GoCode with any MCP server over `stdio`:
+Extend Perrin with any MCP server over `stdio`:
 
 ```bash
-gocode mcp add filesystem npx -y @modelcontextprotocol/server-filesystem /path/to/repo
-gocode mcp list
-gocode mcp remove filesystem
+perrin mcp add filesystem npx -y @modelcontextprotocol/server-filesystem /path/to/repo
+perrin mcp list
+perrin mcp remove filesystem
 ```
 
-MCP tools are registered into the agent's tool catalog on startup. Everything after the server name belongs to the server, so put GoCode's own flags first:
+MCP tools are registered into the agent's tool catalog on startup. Everything after the server name belongs to the server, so put Perrin's own flags first:
 
 ```bash
-gocode --config /path/to/config.toml mcp add filesystem npx -y @scope/server .
+perrin --config /path/to/config.toml mcp add filesystem npx -y @scope/server .
 ```
 
 To pass `--config` to the server instead, separate the sections with `--`:
 
 ```bash
-gocode mcp add filesystem npx -y @scope/server . -- --config /path/to/config.toml
+perrin mcp add filesystem npx -y @scope/server . -- --config /path/to/config.toml
 ```
 
 ---
 
 ## Security
 
-GoCode is built around human-in-the-loop approval: the agent cannot write files or run commands without your confirmation unless you explicitly auto-approve a tool. `yolo` mode skips prompts for safe calls but refuses dangerous ones, and the deny-list plus secret redaction apply unconditionally in every mode — including over hook allows.
+Perrin is built around human-in-the-loop approval: the agent cannot write files or run commands without your confirmation unless you explicitly auto-approve a tool. `yolo` mode skips prompts for safe calls but refuses dangerous ones, and the deny-list plus secret redaction apply unconditionally in every mode — including over hook allows.
 
 **File tools are confined.** `file_read`, `file_write`, `file_patch`, and `code_search` resolve every path through the workspace root, reject traversal, and re-check after resolving symlinks. Sensitive files (`.env*`, SSH keys, certificates, cloud credentials) and anything matched by your ignore rules are blocked.
 
-**Credentials stay out of files.** On POSIX systems `config.toml` and `gocode.log` are created owner-only (`0600`; their directories `0700`), and a config or log file with looser permissions is tightened when it is loaded. Prefer `api_key_env` over inline `api_key`: an inline key is stored in plaintext, so `gocode doctor` prints a warning for every provider that uses one. Provider base URLs are validated at load time: HTTPS is required except for localhost/loopback, and URLs containing embedded credentials, a query, or a fragment are rejected.
+**Credentials stay out of files.** On POSIX systems `config.toml` and `perrin.log` are created owner-only (`0600`; their directories `0700`), and a config or log file with looser permissions is tightened when it is loaded. Prefer `api_key_env` over inline `api_key`: an inline key is stored in plaintext, so `perrin doctor` prints a warning for every provider that uses one. Provider base URLs are validated at load time: HTTPS is required except for localhost/loopback, and URLs containing embedded credentials, a query, or a fragment are rejected.
 
-**The shell is not confined.** `shell_exec` uses the workspace as its *working directory*, which is not a sandbox. A command can read anything your user account can read. Static inspection cannot reliably prevent this, since command substitution, pipes, and interpreters defeat it. GoCode instead provides:
+**The shell is not confined.** `shell_exec` uses the workspace as its *working directory*, which is not a sandbox. A command can read anything your user account can read. Static inspection cannot reliably prevent this, since command substitution, pipes, and interpreters defeat it. Perrin instead provides:
 
 - **Secret redaction**: tool results, tool-call arguments, and session exports are always redacted before reaching the model or your transcript — this cannot be disabled. The `[tools.shell] redact_secrets` setting controls only masking of `shell_exec` command output before it enters the tool result; setting it to `false` is not recommended.
 - **Credential-free child env**: child processes (shell commands and MCP servers) do not inherit credential-shaped environment variables by default. Names matching patterns such as `*_API_KEY`, `*_TOKEN`, `*_SECRET`, `*_KEY`, and `*_CREDENTIALS` — plus every configured provider `api_key_env` — are removed. Add more names or patterns with `[tools.shell] env_scrub`. Essential variables (`PATH`, `HOME`, `SystemRoot`, `TEMP`, …) always survive so commands still run.
@@ -320,7 +320,7 @@ GoCode is built around human-in-the-loop approval: the agent cannot write files 
   deny = ["shell_exec"]
   ```
 
-- Run GoCode in a container or VM if you need real isolation.
+- Run Perrin in a container or VM if you need real isolation.
 
 Details and the full threat model: [docs/SECURITY.md](docs/SECURITY.md).
 
@@ -330,8 +330,8 @@ Details and the full threat model: [docs/SECURITY.md](docs/SECURITY.md).
 
 Config file location:
 
-- **Linux / macOS**: `~/.config/gocode/config.toml`
-- **Windows**: `%APPDATA%\gocode\config.toml`
+- **Linux / macOS**: `~/.config/perrin/config.toml`
+- **Windows**: `%APPDATA%\perrin\config.toml`
 
 A minimal example:
 
@@ -345,7 +345,7 @@ api_key_env = "GEMINI_API_KEY"   # preferred: the key stays in the environment, 
 default_model = "gemini-3.8-flash"
 
 [permissions]
-mode = "normal"                              # normal | yolo (or gocode --yolo)
+mode = "normal"                              # normal | yolo (or perrin --yolo)
 auto_approve = ["file_read", "code_search"]  # run without confirmation
 deny = []                                    # permanently blocked
 sensitive_patterns = ["*.vault"]             # extra patterns hidden from the AI
@@ -382,14 +382,14 @@ Only the sections you change need to appear; everything else comes from defaults
 
 ## Platform support
 
-Release builds are configured with GoReleaser for Linux, macOS, and Windows on AMD64 and ARM64. See the [CI workflow](https://github.com/mevarx/GoCode/actions) for current build and test status.
+Release builds are configured with GoReleaser for Linux, macOS, and Windows on AMD64 and ARM64. See the [CI workflow](https://github.com/mevarx/Perrin/actions) for current build and test status.
 
 ---
 
 ## Project layout
 
 ```
-cmd/gocode/        CLI entry point, flags, subcommands
+cmd/perrin/        CLI entry point, flags, subcommands
 internal/agent/    agent loop, dispatch, context management, slash commands
 internal/config/   platform directories, strict TOML parsing
 internal/hooks/    hook engine (13 events, Claude Code-compatible contract)
@@ -398,7 +398,7 @@ internal/provider/ provider registry (Ollama, OpenAI-compatible, Anthropic)
 internal/tools/    tool registry, shell execution, patch engine, approval gates
 internal/session/  SQLite session persistence
 internal/mcp/      MCP stdio client
-internal/ignore/   .gocodeignore / .gitignore matching
+internal/ignore/   .perrinignore / .gitignore matching
 internal/safetext/ terminal text sanitization
 internal/eval/     deterministic eval suite (make eval)
 internal/version/  build version metadata
@@ -411,17 +411,17 @@ A deeper walkthrough is in [docs/architecture.md](docs/architecture.md).
 
 ## FAQ
 
-**Can I use GoCode without a cloud provider?**
+**Can I use Perrin without a cloud provider?**
 Yes. Configure Ollama or a llama.cpp server and select it with `--provider`. See [Local models](#local-models).
 
 **Is it free?**
-GoCode is MIT-licensed and free. Cloud providers bill you under their own terms; local models have no API cost.
+Perrin is MIT-licensed and free. Cloud providers bill you under their own terms; local models have no API cost.
 
 **How do I add tools?**
-Through MCP: `gocode mcp add <name> <command> [args...]`. See [MCP servers](#mcp-servers).
+Through MCP: `perrin mcp add <name> <command> [args...]`. See [MCP servers](#mcp-servers).
 
 **Where are my sessions?**
-See [Sessions](#sessions). Use `gocode --new` or `/new` to start fresh.
+See [Sessions](#sessions). Use `perrin --new` or `/new` to start fresh.
 
 ---
 

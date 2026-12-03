@@ -16,7 +16,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mevarx/GoCode/internal/config"
+	"github.com/mevarx/Perrin/internal/config"
 )
 
 const (
@@ -99,7 +99,7 @@ func (p *CopilotProvider) StatusDetail() string {
 	if p.HasToken() {
 		return "OAuth ready"
 	}
-	return "run gocode auth copilot or configure"
+	return "run perrin auth copilot or configure"
 }
 
 // CurrentSettings exposes the Copilot token env var and default model for the TUI configurator.
@@ -141,7 +141,7 @@ func (p *CopilotProvider) ApplySettings(s ProviderSettings) error {
 	return nil
 }
 
-// oauthToken prefers env var, falls back to file from `gocode auth copilot`.
+// oauthToken prefers env var, falls back to file from `perrin auth copilot`.
 func (p *CopilotProvider) oauthToken() string {
 	if env := p.snapshotCfg().OAuthTokenEnv; env != "" {
 		if token := strings.TrimSpace(os.Getenv(env)); token != "" {
@@ -154,7 +154,7 @@ func (p *CopilotProvider) oauthToken() string {
 	return ""
 }
 
-// HasToken reports OAuth token availability for `gocode doctor`; checks env and saved file.
+// HasToken reports OAuth token availability for `perrin doctor`; checks env and saved file.
 func (p *CopilotProvider) HasToken() bool {
 	return p.oauthToken() != ""
 }
@@ -314,7 +314,7 @@ func (p *CopilotProvider) token(ctx context.Context) (string, string, error) {
 		if envName == "" {
 			envName = "GITHUB_COPILOT_TOKEN"
 		}
-		return "", "", fmt.Errorf("no GitHub OAuth token for copilot: set $%s or run `gocode auth copilot`", envName)
+		return "", "", fmt.Errorf("no GitHub OAuth token for copilot: set $%s or run `perrin auth copilot`", envName)
 	}
 
 	p.mu.Lock()

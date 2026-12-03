@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mevarx/GoCode/internal/provider"
-	"github.com/mevarx/GoCode/internal/session"
+	"github.com/mevarx/Perrin/internal/provider"
+	"github.com/mevarx/Perrin/internal/session"
 )
 
 func TestNewSession(t *testing.T) {

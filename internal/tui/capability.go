@@ -16,7 +16,7 @@ type caps struct {
 	IsTTY bool
 	// Set for TERM=dumb, which understands no escape sequences.
 	Dumb bool
-	// Set via GOCODE_REDUCED_MOTION or REDUCED_MOTION.
+	// Set via PERRIN_REDUCED_MOTION or REDUCED_MOTION.
 	ReducedMotion bool
 	// Resolved in theme.go, which owns colour decisions.
 	DarkBackground bool
@@ -32,7 +32,7 @@ func detectCapabilities() caps {
 		NoColor:       os.Getenv("NO_COLOR") != "",
 		ForceColor:    os.Getenv("CLICOLOR_FORCE") != "" && os.Getenv("CLICOLOR_FORCE") != "0",
 		Dumb:          term == "dumb",
-		ReducedMotion: truthy(os.Getenv("GOCODE_REDUCED_MOTION")) || truthy(os.Getenv("REDUCED_MOTION")),
+		ReducedMotion: truthy(os.Getenv("PERRIN_REDUCED_MOTION")) || truthy(os.Getenv("REDUCED_MOTION")),
 	}
 
 	c.IsTTY = isTerminal(os.Stdout)

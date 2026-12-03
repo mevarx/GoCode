@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mevarx/GoCode/internal/config"
-	"github.com/mevarx/GoCode/internal/version"
+	"github.com/mevarx/Perrin/internal/config"
+	"github.com/mevarx/Perrin/internal/version"
 )
 
 func TestMCPTool_SpecAndExecution(t *testing.T) {

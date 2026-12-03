@@ -15,8 +15,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/mevarx/GoCode/internal/tools"
-	"github.com/mevarx/GoCode/internal/version"
+	"github.com/mevarx/Perrin/internal/tools"
+	"github.com/mevarx/Perrin/internal/version"
 )
 
 // JSONRPCRequest represents a standard JSON-RPC 2.0 request.
@@ -407,7 +407,7 @@ func (c *Client) Initialize(ctx context.Context) error {
 		"protocolVersion": "2024-11-05",
 		"capabilities":    map[string]interface{}{},
 		"clientInfo": map[string]string{
-			"name":    "gocode",
+			"name":    "perrin",
 			"version": version.Version,
 		},
 	}

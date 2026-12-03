@@ -8,9 +8,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/mevarx/GoCode/internal/provider"
-	"github.com/mevarx/GoCode/internal/session"
-	"github.com/mevarx/GoCode/internal/tools"
+	"github.com/mevarx/Perrin/internal/provider"
+	"github.com/mevarx/Perrin/internal/session"
+	"github.com/mevarx/Perrin/internal/tools"
 )
 
 func TestBuildSystemPrompt_TaskScratchpadPlacement(t *testing.T) {

@@ -1,6 +1,6 @@
 # Hooks
 
-Hooks are shell commands GoCode runs at 13 lifecycle events — before and after
+Hooks are shell commands Perrin runs at 13 lifecycle events — before and after
 tool calls, around turns, sessions and compaction, and at permission prompts.
 They can block a call, rewrite its input or output, add context the model
 sees, or halt a turn. The payload contract is Claude Code-compatible, so
@@ -9,7 +9,7 @@ existing hook scripts largely work unchanged.
 The engine lives in `internal/hooks` (`events.go`, `config.go`, `input.go`,
 `output.go`, `aggregate.go`, `runner.go`); the agent-loop wiring is
 `internal/agent/loop_hooks.go` and the session-lifecycle wiring is
-`cmd/gocode/session_hooks.go`. Configuration is the `[hooks]` section of
+`cmd/perrin/session_hooks.go`. Configuration is the `[hooks]` section of
 `config.toml` (see [configuration.md](configuration.md#hooks)).
 
 - [Events](#events)
@@ -120,12 +120,12 @@ credential patterns + `[tools.shell] env_scrub` + every configured
 
 | Variable | Value |
 | :-- | :-- |
-| `GOCODE_EVENT` | canonical event name (always) |
-| `GOCODE_SESSION_ID` | session id (when set) |
-| `GOCODE_CWD`, `GOCODE_PROJECT_DIR`, `CLAUDE_PROJECT_DIR` | workspace root (when set; the `CLAUDE_*` name is compatibility) |
-| `GOCODE_TOOL_NAME` | tool name (tool events) |
-| `GOCODE_TOOL_INPUT_COMMAND` | `tool_input.command` when it is a string |
-| `GOCODE_TOOL_INPUT_FILE_PATH` | `tool_input.file_path` when it is a string |
+| `PERRIN_EVENT` | canonical event name (always) |
+| `PERRIN_SESSION_ID` | session id (when set) |
+| `PERRIN_CWD`, `PERRIN_PROJECT_DIR`, `CLAUDE_PROJECT_DIR` | workspace root (when set; the `CLAUDE_*` name is compatibility) |
+| `PERRIN_TOOL_NAME` | tool name (tool events) |
+| `PERRIN_TOOL_INPUT_COMMAND` | `tool_input.command` when it is a string |
+| `PERRIN_TOOL_INPUT_FILE_PATH` | `tool_input.file_path` when it is a string |
 
 Captured stdout and stderr are each capped at **1 MiB** per hook.
 
@@ -296,7 +296,7 @@ timeout = 15
 
 # Audit every finished turn (Claude Code-compatible stdin JSON).
 [[hooks.TurnEnd]]
-command = "cat >> \"$HOME/gocode-turns.jsonl\""
+command = "cat >> \"$HOME/perrin-turns.jsonl\""
 
 # Block automatic compaction during a release freeze.
 [[hooks.PreCompact]]
@@ -304,7 +304,7 @@ command = "test -f .release-freeze && exit 2; exit 0"
 
 # Session lifecycle. SessionEnd has a 2s total budget — keep it fast.
 [[hooks.SessionStart]]
-command = "echo \"start $(date -Is)\" >> \"$HOME/gocode-sessions.log\""
+command = "echo \"start $(date -Is)\" >> \"$HOME/perrin-sessions.log\""
 
 [[hooks.SessionEnd]]
 command = "cleanup.sh"

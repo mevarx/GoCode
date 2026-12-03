@@ -101,7 +101,7 @@ func TestToolCardMutationInvalidatesOnlyThatBlock(t *testing.T) {
 	m.messages = []ChatMessage{
 		{Role: RoleUser, Label: "You", Content: "read the file"},
 		{Role: RoleTool, Label: "🔧 file_read", Content: "running…"},
-		{Role: RoleAssistant, Label: "GoCode", Content: "done"},
+		{Role: RoleAssistant, Label: "Perrin", Content: "done"},
 	}
 	m.pendingTools["c2"] = &toolCard{index: 1, since: time.Now()}
 	m.renderMessages()
@@ -124,7 +124,7 @@ func TestStreamingTailIsTheOnlyRerender(t *testing.T) {
 	m = drive(m, tea.WindowSizeMsg{Width: 100, Height: 30})
 	m.messages = settledTranscript(50)
 
-	m.messages = append(m.messages, ChatMessage{Role: RoleAssistant, Label: "GoCode", Content: "first token"})
+	m.messages = append(m.messages, ChatMessage{Role: RoleAssistant, Label: "Perrin", Content: "first token"})
 	m.renderMessages()
 
 	m.cache.renders = 0
@@ -237,7 +237,7 @@ func TestDiscreteEventsFlushImmediately(t *testing.T) {
 	}{
 		{"tool start", agentToolStartMsg{name: "file_write", args: "{}", toolCallID: "c1"}},
 		{"tool result", agentToolMsg{name: "file_write", result: "wrote it", toolCallID: "c9"}},
-		{"notice", agentToolMsg{name: "GoCode", result: "context compacted"}},
+		{"notice", agentToolMsg{name: "Perrin", result: "context compacted"}},
 		{"turn end", agentDoneMsg{}},
 	}
 	for _, ev := range events {
@@ -498,7 +498,7 @@ func benchTranscript(b *testing.B, settled int) Model {
 			Content: fmt.Sprintf("settled message %d: %s", i, strings.Repeat("context ", 8)),
 		})
 	}
-	m.messages = append(m.messages, ChatMessage{Role: RoleAssistant, Label: "GoCode", Content: ""})
+	m.messages = append(m.messages, ChatMessage{Role: RoleAssistant, Label: "Perrin", Content: ""})
 	m.renderMessages()
 	return m
 }

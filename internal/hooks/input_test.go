@@ -75,7 +75,7 @@ func TestParseToolInput(t *testing.T) {
 	}
 }
 
-// Env additions use GOCODE_* names plus CLAUDE_PROJECT_DIR compat; tool
+// Env additions use PERRIN_* names plus CLAUDE_PROJECT_DIR compat; tool
 // input variables only appear when the input carries the string field.
 func TestEnvAdditions(t *testing.T) {
 	in := Input{
@@ -94,14 +94,14 @@ func TestEnvAdditions(t *testing.T) {
 		got[k] = v
 	}
 	want := map[string]string{
-		"GOCODE_EVENT":                "PreToolUse",
-		"GOCODE_SESSION_ID":           "s-1",
-		"GOCODE_CWD":                  "/work",
-		"GOCODE_PROJECT_DIR":          "/work",
+		"PERRIN_EVENT":                "PreToolUse",
+		"PERRIN_SESSION_ID":           "s-1",
+		"PERRIN_CWD":                  "/work",
+		"PERRIN_PROJECT_DIR":          "/work",
 		"CLAUDE_PROJECT_DIR":          "/work",
-		"GOCODE_TOOL_NAME":            "bash",
-		"GOCODE_TOOL_INPUT_COMMAND":   "ls -la",
-		"GOCODE_TOOL_INPUT_FILE_PATH": "/work/a.txt",
+		"PERRIN_TOOL_NAME":            "bash",
+		"PERRIN_TOOL_INPUT_COMMAND":   "ls -la",
+		"PERRIN_TOOL_INPUT_FILE_PATH": "/work/a.txt",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("env = %#v, want %#v", got, want)
@@ -109,14 +109,14 @@ func TestEnvAdditions(t *testing.T) {
 
 	// Lifecycle event: no tool variables, no session/cwd when unset.
 	bare := EnvAdditions(Input{Event: SessionEnd, Reason: "exit"})
-	if len(bare) != 1 || bare[0] != "GOCODE_EVENT=SessionEnd" {
-		t.Errorf("bare lifecycle env = %v, want only GOCODE_EVENT", bare)
+	if len(bare) != 1 || bare[0] != "PERRIN_EVENT=SessionEnd" {
+		t.Errorf("bare lifecycle env = %v, want only PERRIN_EVENT", bare)
 	}
 
 	// Non-string command field contributes no variable.
 	numeric := EnvAdditions(Input{Event: PreToolUse, ToolName: "x", ToolInput: json.RawMessage(`{"command":42}`)})
 	for _, entry := range numeric {
-		if entry == "GOCODE_TOOL_INPUT_COMMAND=42" {
+		if entry == "PERRIN_TOOL_INPUT_COMMAND=42" {
 			t.Error("non-string command leaked into the environment")
 		}
 	}

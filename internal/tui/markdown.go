@@ -6,7 +6,7 @@ import (
 
 	"charm.land/glamour/v2"
 	"charm.land/glamour/v2/ansi"
-	"github.com/mevarx/GoCode/internal/safetext"
+	"github.com/mevarx/Perrin/internal/safetext"
 )
 
 // Markdown rendering for assistant messages: one glamour renderer per (width, theme generation), one shared chroma

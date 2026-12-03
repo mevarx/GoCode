@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mevarx/GoCode/internal/provider"
+	"github.com/mevarx/Perrin/internal/provider"
 )
 
 // effectiveHistory builds a history whose local estimate is comfortably under

@@ -9,11 +9,11 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/mevarx/GoCode/internal/ignore"
+	"github.com/mevarx/Perrin/internal/ignore"
 )
 
 // sensitiveIdentityCacheTTL bounds how long a cached hardlink identity set may
-// be served. Writes invalidate explicitly; the TTL covers changes GoCode did
+// be served. Writes invalidate explicitly; the TTL covers changes Perrin did
 // not make (external processes creating or removing hardlinks).
 const sensitiveIdentityCacheTTL = 30 * time.Second
 
@@ -101,7 +101,7 @@ func CheckSensitiveFile(m *ignore.SensitiveMatcher, path string, isDir bool) (bo
 		return false, "", nil
 	}
 	if m.IsIgnored(path, isDir) {
-		return true, "file is ignored by ignore rules (.gocodeignore/.gitignore)", nil
+		return true, "file is ignored by ignore rules (.perrinignore/.gitignore)", nil
 	}
 	if pattern := m.IsSensitive(canonicalPathForSensitiveCheck(path)); pattern != "" {
 		return true, `access denied: matches sensitive file pattern "` + pattern + `"`, nil

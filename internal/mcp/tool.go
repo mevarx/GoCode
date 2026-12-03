@@ -9,7 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"github.com/mevarx/GoCode/internal/tools"
+	"github.com/mevarx/Perrin/internal/tools"
 )
 
 // MCPTool adapts an MCP tool to the tools.Tool interface.

@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mevarx/GoCode/internal/agent"
-	"github.com/mevarx/GoCode/internal/provider"
-	"github.com/mevarx/GoCode/internal/tools"
+	"github.com/mevarx/Perrin/internal/agent"
+	"github.com/mevarx/Perrin/internal/provider"
+	"github.com/mevarx/Perrin/internal/tools"
 )
 
 // headlessScriptProvider replays one queued chunk slice per Stream call, so a
@@ -163,7 +163,7 @@ func TestRunHeadlessStreamsProtocolOnly(t *testing.T) {
 	}
 
 	raw := out.String()
-	if strings.Contains(raw, "GoCode — Terminal Coding Agent") || strings.Contains(raw, "> ") {
+	if strings.Contains(raw, "Perrin — AI Agent Harness") || strings.Contains(raw, "> ") {
 		t.Fatalf("stdout contains human UI text: %q", raw)
 	}
 

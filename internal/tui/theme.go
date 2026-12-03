@@ -2,7 +2,7 @@
 // the six built-ins and the active-theme registry.
 //
 // Token roles, built-in palettes and derivation rules are design data; the
-// implementation is original GoCode code.
+// implementation is original Perrin code.
 package tui
 
 import (
@@ -25,8 +25,8 @@ const (
 // deprecatedDefaultAliases lists legacy theme names that resolve to DefaultThemeName
 // so existing config files and user theme bases continue to load cleanly.
 var deprecatedDefaultAliases = map[string]bool{
-	"gocode":      true,
-	"gocode-dark": true,
+	"perrin":      true,
+	"perrin-dark": true,
 	"charm":       true,
 }
 
@@ -230,7 +230,7 @@ func activateTheme(th Theme) {
 }
 
 // ApplyThemeSettings resolves the startup theme with the documented
-// precedence: GOCODE_THEME (light/dark) overrides the configured name, which
+// precedence: PERRIN_THEME (light/dark) overrides the configured name, which
 // overrides the default. A broken selection never blocks startup: it logs and
 // falls back to the default theme.
 func ApplyThemeSettings(configured string) Theme {
@@ -247,11 +247,11 @@ func ApplyThemeSettings(configured string) Theme {
 	return th
 }
 
-// envThemeName maps GOCODE_THEME=light|dark onto its theme. Any other value is
+// envThemeName maps PERRIN_THEME=light|dark onto its theme. Any other value is
 // ignored, preserving the old contract that the variable only forces a
 // background polarity.
 func envThemeName() (string, bool) {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv("GOCODE_THEME"))) {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("PERRIN_THEME"))) {
 	case "light":
 		return LightThemeName, true
 	case "dark":

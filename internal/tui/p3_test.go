@@ -8,9 +8,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/mevarx/GoCode/internal/agent"
-	"github.com/mevarx/GoCode/internal/provider"
-	"github.com/mevarx/GoCode/internal/tools"
+	"github.com/mevarx/Perrin/internal/agent"
+	"github.com/mevarx/Perrin/internal/provider"
+	"github.com/mevarx/Perrin/internal/tools"
 )
 
 // A call owns one card from its first argument fragment through its result;
@@ -134,7 +134,7 @@ func TestEnterWhileStreamingQueuesSteering(t *testing.T) {
 		t.Errorf("chip = %q, want a queued count", chip)
 	}
 
-	m = drive(m, agentToolMsg{name: "GoCode", result: agent.SteeringNotice, steeringApplied: true})
+	m = drive(m, agentToolMsg{name: "Perrin", result: agent.SteeringNotice, steeringApplied: true})
 	if m.queuedSteer != 0 {
 		t.Errorf("queuedSteer = %d after the drain notice, want 0", m.queuedSteer)
 	}

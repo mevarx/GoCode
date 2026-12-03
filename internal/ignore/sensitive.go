@@ -134,7 +134,7 @@ func (s *SensitiveMatcher) IsSensitive(path string) string {
 // ShouldBlock combines IsIgnored and IsSensitive checks.
 func (s *SensitiveMatcher) ShouldBlock(path string, isDir bool) (bool, string) {
 	if s.IsIgnored(path, isDir) {
-		return true, "file is ignored by ignore rules (.gocodeignore/.gitignore)"
+		return true, "file is ignored by ignore rules (.perrinignore/.gitignore)"
 	}
 	if pattern := s.IsSensitive(path); pattern != "" {
 		return true, "access denied: matches sensitive file pattern \"" + pattern + "\""

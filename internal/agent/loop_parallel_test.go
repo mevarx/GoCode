@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mevarx/GoCode/internal/provider"
-	"github.com/mevarx/GoCode/internal/tools"
+	"github.com/mevarx/Perrin/internal/provider"
+	"github.com/mevarx/Perrin/internal/tools"
 )
 
 // trackedTool is a concurrency-aware fake used by the parallel execution tests.

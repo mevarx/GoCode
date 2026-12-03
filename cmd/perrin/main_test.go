@@ -3,7 +3,7 @@ package main
 import (
 	"testing"
 
-	"github.com/mevarx/GoCode/internal/config"
+	"github.com/mevarx/Perrin/internal/config"
 )
 
 func TestGatewayConfigFor(t *testing.T) {

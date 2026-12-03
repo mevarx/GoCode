@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mevarx/GoCode/internal/provider"
+	"github.com/mevarx/Perrin/internal/provider"
 )
 
 // assertHistoryInvariant checks the wire contract enforced by EnsureToolPairing:

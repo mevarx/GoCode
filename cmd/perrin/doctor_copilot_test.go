@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mevarx/GoCode/internal/config"
-	"github.com/mevarx/GoCode/internal/provider"
+	"github.com/mevarx/Perrin/internal/config"
+	"github.com/mevarx/Perrin/internal/provider"
 )
 
 // isolateConfigDir redirects all config paths to temp dir so tests never touch the real token.
@@ -26,7 +26,7 @@ func isolateConfigDir(t *testing.T) string {
 
 // A saved device-flow token must count; doctor once checked only env vars and disagreed with the provider.
 func TestDoctorReportsCopilotTokenFromSavedFile(t *testing.T) {
-	t.Setenv("GOCODE_TEST_COPILOT_TOKEN", "")
+	t.Setenv("PERRIN_TEST_COPILOT_TOKEN", "")
 	isolateConfigDir(t)
 
 	path := config.CopilotTokenPath()
@@ -38,7 +38,7 @@ func TestDoctorReportsCopilotTokenFromSavedFile(t *testing.T) {
 	}
 
 	p := provider.NewCopilotProvider(config.CopilotConfig{
-		OAuthTokenEnv: "GOCODE_TEST_COPILOT_TOKEN",
+		OAuthTokenEnv: "PERRIN_TEST_COPILOT_TOKEN",
 		DefaultModel:  "gpt-4.1",
 	})
 
@@ -58,10 +58,10 @@ func TestDoctorReportsCopilotTokenFromSavedFile(t *testing.T) {
 
 // With no token anywhere, doctor must still say so and point at the fix.
 func TestDoctorReportsMissingCopilotToken(t *testing.T) {
-	t.Setenv("GOCODE_TEST_COPILOT_TOKEN", "")
+	t.Setenv("PERRIN_TEST_COPILOT_TOKEN", "")
 	isolateConfigDir(t)
 
-	p := provider.NewCopilotProvider(config.CopilotConfig{OAuthTokenEnv: "GOCODE_TEST_COPILOT_TOKEN"})
+	p := provider.NewCopilotProvider(config.CopilotConfig{OAuthTokenEnv: "PERRIN_TEST_COPILOT_TOKEN"})
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -70,10 +70,10 @@ func TestDoctorReportsMissingCopilotToken(t *testing.T) {
 	if !strings.Contains(line, "no GitHub OAuth token") {
 		t.Errorf("doctor should report the missing token: %q", line)
 	}
-	if !strings.Contains(line, "gocode auth copilot") {
+	if !strings.Contains(line, "perrin auth copilot") {
 		t.Errorf("doctor should point at the login command: %q", line)
 	}
-	if !strings.Contains(line, "GOCODE_TEST_COPILOT_TOKEN") {
+	if !strings.Contains(line, "PERRIN_TEST_COPILOT_TOKEN") {
 		t.Errorf("doctor should name the env var: %q", line)
 	}
 }

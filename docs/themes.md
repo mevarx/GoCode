@@ -1,6 +1,6 @@
 # Themes
 
-GoCode's TUI is painted entirely from semantic colour tokens. A theme is a
+Perrin's TUI is painted entirely from semantic colour tokens. A theme is a
 fully resolved palette — no colour is derived at render time — and switching
 themes repaints every style without touching a call site. This page documents
 the eight built-in themes (led by pure-black `oled-mono` as the default), the token
@@ -24,7 +24,7 @@ The implementation lives in `internal/tui/theme.go`, `palette.go`,
 ## Built-in themes
 
 Eight themes ship in `internal/tui/themes_builtin.go`. Names match
-case-insensitively; deprecated legacy names (`gocode-dark`, `gocode`, `charm`)
+case-insensitively; deprecated legacy names (`perrin-dark`, `perrin`, `charm`)
 resolve automatically to `oled-mono`.
 
 | Name | Label | Polarity |
@@ -40,7 +40,7 @@ resolve automatically to `oled-mono`.
 
 Light mode is a theme, not an adaptive colour switch: the UI never asks the
 terminal for its background colour. `rose-pine-dawn` is the built-in light
-theme (`tui.LightThemeName`); `GOCODE_THEME=light` selects it.
+theme (`tui.LightThemeName`); `PERRIN_THEME=light` selects it.
 
 Every built-in defines all 56 token keys (a nil role would render as "no
 colour", so the token-table tests assert each one hex-exact).
@@ -119,8 +119,8 @@ theme may leave unauthored. The rules are design constants, not preferences:
 ## User themes
 
 User themes are JSON files in the config **themes directory**:
-`<config dir>/themes/` (`~/.config/gocode/themes/` on Linux/macOS,
-`%APPDATA%\gocode\themes\` on Windows — see
+`<config dir>/themes/` (`~/.config/perrin/themes/` on Linux/macOS,
+`%APPDATA%\perrin\themes\` on Windows — see
 [configuration.md](configuration.md#platform-paths)).
 
 A file is a flat object: `base` names the theme to extend, and every other
@@ -158,7 +158,7 @@ Rules (`internal/tui/user_theme.go`):
 
 Three ways, in precedence order (`ApplyThemeSettings`, `theme.go`):
 
-1. **`GOCODE_THEME`** — `light` selects `rose-pine-dawn`, `dark` selects
+1. **`PERRIN_THEME`** — `light` selects `rose-pine-dawn`, `dark` selects
    `oled-mono`. Any other value is ignored (the variable only forces
    a background polarity).
 2. **`[tui] active_theme`** in `config.toml` — default `oled-mono`.

@@ -6,7 +6,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/mevarx/GoCode/internal/ignore"
+	"github.com/mevarx/Perrin/internal/ignore"
 )
 
 // ShellGuard redacts secrets from shell output and warns about sensitive paths. It does not sandbox the shell.

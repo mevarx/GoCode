@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mevarx/GoCode/internal/pubsub"
+	"github.com/mevarx/Perrin/internal/pubsub"
 )
 
 // fakePermBus captures everything the gate publishes, in order.

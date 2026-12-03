@@ -16,7 +16,7 @@ type Matcher interface {
 }
 
 // IsCaseInsensitiveFS reports whether the OS resolves filenames case-insensitively by default.
-// In GoCode, Windows and macOS are treated as case-insensitive filesystems per project
+// In Perrin, Windows and macOS are treated as case-insensitive filesystems per project
 // platform policy (NTFS and default APFS/HFS+ are case-insensitive).
 // Note: While macOS supports case-sensitive APFS volumes as an opt-in format, standard
 // installations are case-insensitive, matching Git's core.ignoreCase default.
@@ -29,7 +29,7 @@ type gitIgnoreMatcher struct {
 	root    string
 }
 
-// LoadMatcher searches for.gocodeignore (or.gitignore as fallback) starting from dir.
+// LoadMatcher searches for .perrinignore (or .gitignore as fallback) starting from dir.
 func LoadMatcher(dir string) Matcher {
 	if dir == "" {
 		dir, _ = os.Getwd()
@@ -58,9 +58,9 @@ func LoadMatcher(dir string) Matcher {
 func findIgnoreFile(startDir string) (string, string) {
 	curr := startDir
 	for {
-		gocodeIgnore := filepath.Join(curr, ".gocodeignore")
-		if _, err := os.Stat(gocodeIgnore); err == nil {
-			return gocodeIgnore, curr
+		perrinIgnore := filepath.Join(curr, ".perrinignore")
+		if _, err := os.Stat(perrinIgnore); err == nil {
+			return perrinIgnore, curr
 		}
 
 		gitIgnore := filepath.Join(curr, ".gitignore")

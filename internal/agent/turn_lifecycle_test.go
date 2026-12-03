@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mevarx/GoCode/internal/provider"
-	"github.com/mevarx/GoCode/internal/tools"
+	"github.com/mevarx/Perrin/internal/provider"
+	"github.com/mevarx/Perrin/internal/tools"
 )
 
 // usageProvider answers one request with text and provider-reported usage, then

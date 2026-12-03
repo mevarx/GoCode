@@ -7,10 +7,10 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/mevarx/GoCode/internal/config"
+	"github.com/mevarx/Perrin/internal/config"
 )
 
-const baseSystemPrompt = `You are GoCode, an expert terminal AI coding assistant. You help users inspect, write, test, and debug code.
+const baseSystemPrompt = `You are Perrin, an AI agent harness built around Go. You orchestrate tools, verify changes, and execute tasks reliably inside the workspace.
 You have access to tools for executing shell commands, searching code, and reading/writing/patching files.
 Be concise, direct, and pragmatic.
 
@@ -44,7 +44,7 @@ type PromptOptions struct {
 	Scratchpad string
 }
 
-// FindProjectContext scans startDir and parent directories for AGENTS.md,.gocode/AGENTS.md, or docs/AGENTS.md.
+// FindProjectContext scans startDir and parent directories for AGENTS.md, .perrin/AGENTS.md, or docs/AGENTS.md.
 func FindProjectContext(startDir string) (string, string, error) {
 	if startDir == "" {
 		var err error
@@ -61,7 +61,7 @@ func FindProjectContext(startDir string) (string, string, error) {
 
 	candidates := []string{
 		"AGENTS.md",
-		filepath.Join(".gocode", "AGENTS.md"),
+		filepath.Join(".perrin", "AGENTS.md"),
 		filepath.Join("docs", "AGENTS.md"),
 	}
 
@@ -83,7 +83,7 @@ func FindProjectContext(startDir string) (string, string, error) {
 	return "", "", nil
 }
 
-// LoadGlobalContext loads ~/.config/gocode/CONTEXT.md or %APPDATA%\gocode\CONTEXT.md.
+// LoadGlobalContext loads ~/.config/perrin/CONTEXT.md or %APPDATA%\perrin\CONTEXT.md.
 func LoadGlobalContext() (string, string, error) {
 	configDir := config.ConfigDir()
 	globalPath := filepath.Join(configDir, "CONTEXT.md")

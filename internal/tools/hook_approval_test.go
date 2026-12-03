@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mevarx/GoCode/internal/pubsub"
+	"github.com/mevarx/Perrin/internal/pubsub"
 )
 
 // hookApprovalGate builds a gate whose prompt hook FAILS the test if reached:

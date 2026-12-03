@@ -12,8 +12,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/mevarx/GoCode/internal/pubsub"
-	"github.com/mevarx/GoCode/internal/safetext"
+	"github.com/mevarx/Perrin/internal/pubsub"
+	"github.com/mevarx/Perrin/internal/safetext"
 )
 
 // ApprovalChoice is the user's answer to an approval prompt. It is richer

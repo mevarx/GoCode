@@ -5,7 +5,7 @@ $vendor = Join-Path $root 'vendor'
 if (-not $Version) {
   $Version = (& gh release view --json tagName -q .tagName 2>$null).TrimStart('v')
   if (-not $Version) {
-    $Version = (& gh api repos/mevarx/GoCode/releases/latest -q .tag_name).TrimStart('v')
+    $Version = (& gh api repos/mevarx/Perrin/releases/latest -q .tag_name).TrimStart('v')
   }
 }
 if (-not $Version) { throw "could not resolve release version; pass -Version" }
@@ -15,15 +15,15 @@ $pkg = Get-Content $pkgPath | ConvertFrom-Json
 $pkg.version = $Version
 $pkg | ConvertTo-Json -Depth 10 | Set-Content $pkgPath
 $version = $Version
-$base = "https://github.com/mevarx/GoCode/releases/download/v$version"
+$base = "https://github.com/mevarx/Perrin/releases/download/v$version"
 
 $assets = @{
-  'linux-amd64'   = "gocode_${version}_linux_amd64.tar.gz"
-  'linux-arm64'   = "gocode_${version}_linux_arm64.tar.gz"
-  'darwin-amd64'  = "gocode_${version}_darwin_amd64.tar.gz"
-  'darwin-arm64'  = "gocode_${version}_darwin_arm64.tar.gz"
-  'windows-amd64' = "gocode_${version}_windows_amd64.zip"
-  'windows-arm64' = "gocode_${version}_windows_arm64.zip"
+  'linux-amd64'   = "perrin_${version}_linux_amd64.tar.gz"
+  'linux-arm64'   = "perrin_${version}_linux_arm64.tar.gz"
+  'darwin-amd64'  = "perrin_${version}_darwin_amd64.tar.gz"
+  'darwin-arm64'  = "perrin_${version}_darwin_arm64.tar.gz"
+  'windows-amd64' = "perrin_${version}_windows_amd64.zip"
+  'windows-arm64' = "perrin_${version}_windows_arm64.zip"
 }
 
 # tar comes from PATH (present on Linux/macOS runners); never hardcode a Windows path.
@@ -32,7 +32,7 @@ if (-not $tarCmd) { throw "tar executable not found on PATH" }
 $tarPath = $tarCmd.Source
 
 # Per-run temp directory under the platform temp root (TMPDIR on Linux, %TEMP% on Windows).
-$tmpRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("gocode-fetch-" + [guid]::NewGuid().ToString('N'))
+$tmpRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("perrin-fetch-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force -Path $tmpRoot | Out-Null
 
 try {
@@ -55,12 +55,6 @@ try {
 
   foreach ($dir in $assets.Keys) {
     $asset = $assets[$dir]
-    # Older releases used the GoReleaser-derived "GoCode_" prefix. Prefer the
-    # canonical lowercase name but accept either when it is in checksums.txt.
-    if (-not $checksums.ContainsKey($asset)) {
-      $alt = "GoCode_" + $asset.Substring("gocode_".Length)
-      if ($checksums.ContainsKey($alt)) { $asset = $alt }
-    }
     if (-not $checksums.ContainsKey($asset)) {
       throw "no checksum entry for $asset in checksums.txt; refusing to extract"
     }
@@ -83,7 +77,7 @@ try {
       throw "checksum mismatch for $asset`: expected $expected, got $actual; refusing to extract"
     }
 
-    $binName = if ($dir.StartsWith('windows')) { 'gocode.exe' } else { 'gocode' }
+    $binName = if ($dir.StartsWith('windows')) { 'perrin.exe' } else { 'perrin' }
     $binPath = Join-Path $dest $binName
     if ($asset.EndsWith('.zip')) {
         Expand-Archive $tmp -DestinationPath $dest -Force

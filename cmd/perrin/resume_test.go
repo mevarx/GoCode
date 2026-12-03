@@ -4,7 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/mevarx/GoCode/internal/session"
+	"github.com/mevarx/Perrin/internal/session"
 )
 
 func newResumeStore(t *testing.T) *session.SessionStore {

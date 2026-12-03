@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mevarx/GoCode/internal/provider"
+	"github.com/mevarx/Perrin/internal/provider"
 )
 
 type mockProvider struct {
@@ -204,8 +204,8 @@ func TestHandleCommand_Commit_ApprovalShowsPreparedCommit(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
-		"Changes assisted by GoCode",
-		"Assisted-by: GoCode:test-model",
+		"Changes assisted by Perrin",
+		"Assisted-by: Perrin:test-model",
 		"Approve this commit? [y/N]",
 	} {
 		if !strings.Contains(prompt, want) {
@@ -239,13 +239,13 @@ func TestHandleCommand_Commit_ApprovalShowsCustomMessage(t *testing.T) {
 	}
 	for _, want := range []string{
 		"custom commit msg",
-		"Assisted-by: GoCode:m1",
+		"Assisted-by: Perrin:m1",
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("approval prompt missing %q: %q", want, prompt)
 		}
 	}
-	if strings.Contains(prompt, "Changes assisted by GoCode") {
+	if strings.Contains(prompt, "Changes assisted by Perrin") {
 		t.Errorf("approval prompt should use the custom message, got: %q", prompt)
 	}
 }

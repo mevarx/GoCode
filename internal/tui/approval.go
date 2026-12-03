@@ -3,7 +3,7 @@ package tui
 import (
 	"encoding/json"
 
-	"github.com/mevarx/GoCode/internal/tools"
+	"github.com/mevarx/Perrin/internal/tools"
 )
 
 type ApprovalRequest struct {

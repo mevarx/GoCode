@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mevarx/GoCode/internal/tools"
+	"github.com/mevarx/Perrin/internal/tools"
 )
 
 // Executor runs one hook command and reports its raw outcome. It is the
@@ -26,7 +26,7 @@ const maxHookOutputBytes = 1 << 20
 
 // ShellExecutor is the real executor. The command runs through the platform
 // shell — "bash -c" on unix, "cmd /C" on windows — in the payload's cwd, with
-// the payload JSON on stdin and the scrubbed environment plus GOCODE_*
+// the payload JSON on stdin and the scrubbed environment plus PERRIN_*
 // additions. Hook commands are trusted user configuration: no sandbox is
 // applied, but credential-shaped environment variables are still scrubbed so
 // a hook child never inherits provider API keys by default.

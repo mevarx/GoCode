@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mevarx/GoCode/internal/provider"
+	"github.com/mevarx/Perrin/internal/provider"
 )
 
 // The bus path must reproduce the v0.7.5 record stream exactly: same record
@@ -57,7 +57,7 @@ func TestHeadlessBusPathSchemaEquivalence(t *testing.T) {
 	if records[0]["text"] != "hello " || records[1]["text"] != "world" || records[6]["text"] != "fin" {
 		t.Fatalf("delta frames lost or reordered: %s", out.String())
 	}
-	if records[7]["text"] != "[GoCode] 1 tool call(s)." {
+	if records[7]["text"] != "[Perrin] 1 tool call(s)." {
 		t.Fatalf("guard summary notice changed: %v", records[7])
 	}
 	// Both tool_delta frames survive with accumulated previews.

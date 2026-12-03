@@ -7,7 +7,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 
-	"github.com/mevarx/GoCode/internal/safetext"
+	"github.com/mevarx/Perrin/internal/safetext"
 )
 
 // companionPalette maps sprite grid runes to the active theme's semantic

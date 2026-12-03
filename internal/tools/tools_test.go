@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mevarx/GoCode/internal/ignore"
+	"github.com/mevarx/Perrin/internal/ignore"
 )
 
 func TestFileReadTool_Spec(t *testing.T) {
@@ -190,7 +190,7 @@ func TestFilePatchTool_Execute(t *testing.T) {
 	args, _ := json.Marshal(filePatchArgs{
 		Path:    testFile,
 		Find:    "world",
-		Replace: "GoCode",
+		Replace: "Perrin",
 	})
 
 	result, err := tool.Execute(context.Background(), args)
@@ -202,8 +202,8 @@ func TestFilePatchTool_Execute(t *testing.T) {
 	}
 
 	data, _ := os.ReadFile(testFile)
-	if string(data) != "hello GoCode" {
-		t.Errorf("expected 'hello GoCode', got %q", string(data))
+	if string(data) != "hello Perrin" {
+		t.Errorf("expected 'hello Perrin', got %q", string(data))
 	}
 }
 
@@ -434,7 +434,7 @@ func TestTools_IgnoreRules_CaseInsensitiveBypassPrevented(t *testing.T) {
 	ws := t.TempDir()
 
 	ignoreRules := "ignored_file.txt\nignored_dir/\n*.confidential\n"
-	_ = os.WriteFile(filepath.Join(ws, ".gocodeignore"), []byte(ignoreRules), 0o644)
+	_ = os.WriteFile(filepath.Join(ws, ".perrinignore"), []byte(ignoreRules), 0o644)
 
 	filePath := filepath.Join(ws, "ignored_file.txt")
 	_ = os.WriteFile(filePath, []byte("harmless fixture content"), 0o644)

@@ -11,7 +11,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/mevarx/GoCode/internal/pubsub"
+	"github.com/mevarx/Perrin/internal/pubsub"
 )
 
 // Permission service vocabulary. The gate is a
@@ -22,7 +22,7 @@ import (
 // a choice, so it cannot widen a grant.
 //
 // sysadmin mode is deliberately OMITTED: a nothing-blocked mode contradicts
-// GoCode's unconditional deny-list/redaction invariant; normal and yolo are
+// Perrin's unconditional deny-list/redaction invariant; normal and yolo are
 // the only modes. The deny-list outranks every mode and grant.
 
 // PermissionMode selects the prompt policy.

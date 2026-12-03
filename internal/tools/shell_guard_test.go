@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mevarx/GoCode/internal/ignore"
+	"github.com/mevarx/Perrin/internal/ignore"
 )
 
 func newTestGuard(t *testing.T) *ShellGuard {
@@ -83,7 +83,7 @@ func TestShellGuardLeavesBenignOutputAlone(t *testing.T) {
 	guard := newTestGuard(t)
 	benign := []string{
 		"go build ./...",
-		"PASS\nok  github.com/mevarx/GoCode/internal/tools  2.103s",
+		"PASS\nok  github.com/mevarx/Perrin/internal/tools  2.103s",
 		"total 24\ndrwxr-xr-x 3 user staff 96 Jan 1 12:00 .",
 		"password: short",
 		"version = 1.0.3",

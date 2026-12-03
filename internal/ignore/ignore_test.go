@@ -7,16 +7,16 @@ import (
 	"testing"
 )
 
-func TestIgnoreMatcher_GocodeIgnorePreference(t *testing.T) {
+func TestIgnoreMatcher_PerrinIgnorePreference(t *testing.T) {
 	tmpDir := t.TempDir()
 
 	_ = os.WriteFile(filepath.Join(tmpDir, ".gitignore"), []byte("*.log\n"), 0o644)
-	_ = os.WriteFile(filepath.Join(tmpDir, ".gocodeignore"), []byte("*.secret\nbuild/\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(tmpDir, ".perrinignore"), []byte("*.secret\nbuild/\n"), 0o644)
 
 	matcher := LoadMatcher(tmpDir)
 
 	if !matcher.IsIgnored(filepath.Join(tmpDir, "passwords.secret"), false) {
-		t.Errorf("expected passwords.secret to be ignored by .gocodeignore")
+		t.Errorf("expected passwords.secret to be ignored by .perrinignore")
 	}
 
 	if !matcher.IsIgnored(filepath.Join(tmpDir, "build"), true) {
@@ -70,7 +70,7 @@ custom_secret.txt
 notes/*
 !notes/public.txt
 `
-	_ = os.WriteFile(filepath.Join(tmpDir, ".gocodeignore"), []byte(ignoreContent), 0o644)
+	_ = os.WriteFile(filepath.Join(tmpDir, ".perrinignore"), []byte(ignoreContent), 0o644)
 	matcher := LoadMatcher(tmpDir)
 
 	tests := []struct {
@@ -125,7 +125,7 @@ func TestIgnoreMatcher_LinuxCaseSensitive(t *testing.T) {
 
 	tmpDir := t.TempDir()
 	ignoreContent := "secret.txt\nprivate/\n"
-	_ = os.WriteFile(filepath.Join(tmpDir, ".gocodeignore"), []byte(ignoreContent), 0o644)
+	_ = os.WriteFile(filepath.Join(tmpDir, ".perrinignore"), []byte(ignoreContent), 0o644)
 	matcher := LoadMatcher(tmpDir)
 
 	// On Linux, exact case matches
