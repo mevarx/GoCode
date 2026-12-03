@@ -52,6 +52,10 @@ func busEventFor(ev LoopEvent) pubsub.Event[LoopEvent] {
 	case EventPermissionModeChanged:
 		be.Type = pubsub.TypePermissionModeChanged
 		be.MustDeliver = true
+	case EventSubagentUpdate:
+		if ev.Subagent != nil && ev.Subagent.Status != SubagentWorking && ev.Subagent.Delta == "" {
+			be.MustDeliver = true
+		}
 	}
 	return be
 }

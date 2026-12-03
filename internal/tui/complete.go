@@ -3,8 +3,6 @@ package tui
 import (
 	"sort"
 	"strings"
-
-	"github.com/mevarx/GoCode/internal/agent"
 )
 
 // completionState remembers an in-progress Tab cycle: the text prefix before
@@ -41,12 +39,16 @@ func (m *Model) handleTabCompletion() {
 
 	sep := strings.IndexAny(value, " \t")
 	if sep < 0 {
-		m.applyCompletion(value, 0, value, prefixMatches(commandNames(), value))
+		m.applyCompletion(value, 0, value, prefixMatches(m.commandNames(), value))
 		return
 	}
 
 	cmd := strings.ToLower(value[:sep])
 	if cmd != "/model" && cmd != "/provider" {
+		m.clearCompletion()
+		return
+	}
+	if cmd == "/model" && !m.providerConfigured {
 		m.clearCompletion()
 		return
 	}
@@ -149,9 +151,9 @@ func (m *Model) completionPool(cmd string) []string {
 	return out
 }
 
-// commandNames lists the registry names in display order.
-func commandNames() []string {
-	specs := agent.Commands()
+// commandNames lists the visible registry names in display order.
+func (m *Model) commandNames() []string {
+	specs := m.visibleCommandCatalog()
 	names := make([]string, 0, len(specs))
 	for _, spec := range specs {
 		names = append(names, spec.Name)

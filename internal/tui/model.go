@@ -51,6 +51,14 @@ type ChatMessage struct {
 type agentChunkMsg struct{ delta string }
 type agentDoneMsg struct{ err error }
 
+// mascotSettleTTL is how long a terminal mascot pose ("done" / "stumbled")
+// stays visible after a turn ends before relaxing back to "ready".
+const mascotSettleTTL = 4 * time.Second
+
+// mascotSettleMsg settles a terminal mascot pose back to mascotIdle once its
+// sequence-stamped one-shot timer expires (obeying the no-idle-tick contract).
+type mascotSettleMsg struct{ seq int }
+
 // agentTurnStartMsg arms the status-bar clock; the engine emits it before the
 // first delta of a turn, so the elapsed time is measured, not guessed.
 type agentTurnStartMsg struct{}
@@ -120,8 +128,9 @@ type Model struct {
 	spans         []itemSpan
 	sidebarOffset int
 
-	// @file completion popup, inline /help popup, and status toast.
+	// @file completion popup, live / slash popup, inline /help popup, and toast.
 	fileComp  fileCompletion
+	slashComp slashCompletion
 	helpPopup helpPopup
 	toast     toastState
 	toastSeq  int
@@ -138,6 +147,11 @@ type Model struct {
 
 	// In model, not a global: Bubble Tea copies the model by value on Update.
 	mascot mascot
+	// mascotSettleSeq invalidates stale settle timers when a new turn starts.
+	mascotSettleSeq int
+	// suppressNextDoneMascot prevents internal slash commands (like /clear or
+	// Ctrl+L model switching) from leaving the companion stuck on "done".
+	suppressNextDoneMascot bool
 	// False stops redrawing entirely instead of burning CPU while idle.
 	animating bool
 	// Incremented per turn so stale frames can't re-arm the ticker.
@@ -185,22 +199,27 @@ type Model struct {
 	// dialog state: input grace, reopen-skip identity, quit focus, diff
 	// view toggles, the per-turn read-only badge, session picker mode, the
 	// theme picker/editor and the sidebar data feed.
-	grace             approvalGrace
-	lastApprovalClose time.Time
-	lastApprovalID    string
-	quitFocus         int
-	shortcutsOffset   int
-	diffSplit         bool
-	diffFullscreen    bool
-	readOnlyTurn      bool
-	sessionMode       sessionMode
-	renameInput       textinput.Model
-	themePicker       list.Model
-	themeItems        []list.Item
-	themeBaseName     string
-	editor            themeEditor
-	sidebar           SidebarInfo
-	planStore         *tools.PlanStore
+	grace               approvalGrace
+	lastApprovalClose   time.Time
+	lastApprovalID      string
+	quitFocus           int
+	shortcutsOffset     int
+	diffSplit           bool
+	diffFullscreen      bool
+	readOnlyTurn        bool
+	sessionMode         sessionMode
+	renameInput         textinput.Model
+	themePicker         list.Model
+	themeItems          []list.Item
+	themeBaseName       string
+	editor              themeEditor
+	providerWiz         providerWizard
+	providerConfigured  bool
+	providerLocked      bool
+	orch                orchestrationState
+	inspectedSubagentID string
+	sidebar             SidebarInfo
+	planStore           *tools.PlanStore
 
 	bridge   *ApprovalBridge
 	inputCh  chan string
@@ -300,31 +319,35 @@ func NewModel(providerName, modelName, version, workspaceRoot string, bridge *Ap
 	sessions := NewSessionPicker(nil, 80, 24)
 	themes := newThemePickerList(nil, 80, 24)
 
-	return Model{
-		streamBuf:      &strings.Builder{},
-		textarea:       ta,
-		mascot:         newMascot(),
-		providerName:   providerName,
-		modelName:      modelName,
-		version:        version,
-		workspaceRoot:  workspaceRoot,
-		modelPicker:    picker,
-		palette:        palette,
-		paletteItems:   paletteItems,
-		sessionPicker:  sessions,
-		themePicker:    themes,
-		bridge:         bridge,
-		inputCh:        inputCh,
-		steerCh:        steerCh,
-		outputCh:       outputCh,
-		cancelCh:       cancelCh,
-		pendingTools:   make(map[string]*toolCard),
-		sessionGrants:  make(map[string]bool),
-		motion:         motion,
-		themeName:      activeTheme.Name,
-		focusedItem:    -1,
-		sessionStarted: msgNow(),
+	m := Model{
+		streamBuf:          &strings.Builder{},
+		textarea:           ta,
+		mascot:             newMascot(),
+		providerName:       providerName,
+		modelName:          modelName,
+		providerConfigured: providerName != "",
+		orch:               newOrchestrationState(),
+		version:            version,
+		workspaceRoot:      workspaceRoot,
+		modelPicker:        picker,
+		palette:            palette,
+		paletteItems:       paletteItems,
+		sessionPicker:      sessions,
+		themePicker:        themes,
+		bridge:             bridge,
+		inputCh:            inputCh,
+		steerCh:            steerCh,
+		outputCh:           outputCh,
+		cancelCh:           cancelCh,
+		pendingTools:       make(map[string]*toolCard),
+		sessionGrants:      make(map[string]bool),
+		motion:             motion,
+		themeName:          activeTheme.Name,
+		focusedItem:        -1,
+		sessionStarted:     msgNow(),
 	}
+	m.refreshVisibleCommandCatalog()
+	return m
 }
 
 // Init arms only the commands that must run at startup. There is deliberately
@@ -411,6 +434,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// The prompt owns the keyboard once the UI is ready.
 			m.setFocus(focusEditor)
 			cmds = append(cmds, m.refreshSystemStatusCmd())
+			if m.providerConfigured {
+				cmds = append(cmds, m.refreshModelPicker())
+			}
 		} else {
 			m.viewport.SetWidth(max(1, g.chatWidth))
 			m.viewport.SetHeight(vpH)
@@ -425,6 +451,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.resizePalette()
 		m.resizeSessionPicker()
 		m.resizeThemePicker()
+		m.resizeProviderPicker()
 
 	case tea.KeyPressMsg:
 		// dispatch contract lives in handleKey (focus.go): ctrl+c before
@@ -461,16 +488,23 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// A turn end snaps the reveal: the last frame of the turn shows the
 		// whole answer, not whatever the pacer had reached.
 		m.finalizeStreamingMessage()
-		// Cancelled turn is user action, not failure: relax to idle.
+		// Cancelled turn is user action, not failure: relax to idle. Internal UI
+		// commands (/clear, picker switch) also settle immediately to idle.
 		switch {
+		case m.suppressNextDoneMascot:
+			m.suppressNextDoneMascot = false
+			m.mascot.setState(mascotIdle, msgNow())
 		case msg.err != nil && !errors.Is(msg.err, context.Canceled):
 			m.mascot.setState(mascotError, msgNow())
+			cmds = append(cmds, m.armMascotSettle())
 		case msg.err == nil:
 			m.mascot.setState(mascotSuccess, msgNow())
+			cmds = append(cmds, m.armMascotSettle())
 		default:
 			m.mascot.setState(mascotIdle, msgNow())
 		}
 		m.animating = false
+		m.turnStarted = time.Time{}
 		// Freeze the clock and supersede any tick still in flight, so a late
 		// arrival from the finished turn cannot repaint or re-arm.
 		m.clockArmed = false
@@ -481,10 +515,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.refreshLiveContent(msgNow(), false) {
 			m.markDirty()
 		}
-		// Revert optimistic picker pick to engine truth.
-		if m.agentSession != nil && m.registry != nil {
+		clear(m.pendingTools)
+		// Revert optimistic picker pick to engine truth when configured.
+		if m.agentSession != nil && m.registry != nil && m.registry.ActiveName() != "" {
 			m.providerName = m.registry.ActiveName()
 			m.modelName = m.agentSession.Model()
+			m.providerConfigured = true
 		}
 		if msg.err != nil {
 			if errors.Is(msg.err, context.Canceled) {
@@ -653,6 +689,32 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Sequence-stamped: a stale expiry cannot clear a newer toast.
 		m.expireToast(msg.seq)
 
+	case mascotSettleMsg:
+		// Relax a settled done/error companion pose back to ready without idling ticks.
+		if msg.seq == m.mascotSettleSeq && !m.streaming &&
+			(m.mascot.state == mascotSuccess || m.mascot.state == mascotError) {
+			m.mascot.setState(mascotIdle, msgNow())
+		}
+
+	case providerPingMsg:
+		if msg.seq == m.providerWiz.pingSeq && m.overlays.has(overlayProvider) && m.providerWiz.step == providerStepPinging {
+			m.providerWiz.pingRes = msg.res
+			if msg.res.OK {
+				m.enterProviderModelStep(msg.res.Models)
+			} else {
+				m.providerWiz.step = providerStepPingResult
+			}
+		}
+
+	case agentSubagentMsg:
+		m.orch.applyEvent(msg.ev, msgNow())
+		if m.orch.activeCount() > 0 && !m.animating && m.decorativeMotion() {
+			m.animating = true
+		}
+		if tick := m.armClockTick(); tick != nil {
+			cmds = append(cmds, tick)
+		}
+
 	case list.FilterMatchesMsg:
 		// Fuzzy filtering is asynchronous: the list hands back a command that
 		// produces matches, and they only apply when the message is fed back.
@@ -678,6 +740,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case overlayTheme:
 				m.themePicker, cmd = m.themePicker.Update(msg)
 				m.previewThemeSelection()
+			case overlayProvider:
+				if m.providerWiz.step == providerStepSelect {
+					m.providerWiz.providerList, cmd = m.providerWiz.providerList.Update(msg)
+				} else if m.providerWiz.step == providerStepModel {
+					m.providerWiz.modelList, cmd = m.providerWiz.modelList.Update(msg)
+				}
 			}
 			cmds = append(cmds, cmd)
 		}
@@ -812,6 +880,7 @@ func (m *Model) updatePicker(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 					m.providerName = item.Provider
 					m.modelName = item.Model
 					m.overlays.pop(overlayPicker)
+					m.suppressNextDoneMascot = true
 					inputCh := m.inputCh
 					go func() {
 						inputCh <- "/provider " + item.Provider
@@ -830,6 +899,7 @@ func (m *Model) updatePicker(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 // submitPrompt sends the prompt as a new turn. History records the prompt
 // before any command alias quits, so recall behaves like submission.
 func (m *Model) submitPrompt() tea.Cmd {
+	m.closeSlashCompletion()
 	input := strings.TrimSpace(m.textarea.Value())
 	if input == "" {
 		return nil
@@ -841,6 +911,86 @@ func (m *Model) submitPrompt() tea.Cmd {
 	switch strings.ToLower(input) {
 	case "exit", "quit", "/exit", "/quit":
 		return tea.Quit
+	}
+
+	if strings.EqualFold(input, "/provider") {
+		m.textarea.Reset()
+		m.openProviderPicker()
+		return nil
+	}
+
+	if strings.HasPrefix(strings.ToLower(input), "/provider ") {
+		fields := strings.Fields(input[len("/provider "):])
+		m.textarea.Reset()
+		if len(fields) == 0 {
+			m.openProviderPicker()
+			return nil
+		}
+		explicitModel := ""
+		if len(fields) > 1 {
+			explicitModel = fields[1]
+		}
+		lockInitial := !m.providerLocked
+		return m.applyProviderSwitch(fields[0], explicitModel, lockInitial, false)
+	}
+
+	if strings.EqualFold(input, "/orchestrate") || strings.EqualFold(input, "/orch") {
+		m.textarea.Reset()
+		m.openOrchestrateDialog()
+		return nil
+	}
+
+	if strings.HasPrefix(strings.ToLower(input), "/orchestrate ") || strings.HasPrefix(strings.ToLower(input), "/orch ") {
+		idx := strings.IndexAny(input, " \t")
+		sub := strings.ToLower(strings.TrimSpace(input[idx+1:]))
+		m.textarea.Reset()
+		switch sub {
+		case "on":
+			cfg := m.orch.cfg
+			cfg.Enabled = true
+			if cfg.OrchestratorProvider == "" {
+				cfg.OrchestratorProvider = m.providerName
+				cfg.OrchestratorModel = m.modelName
+			}
+			if cfg.SubagentProvider == "" {
+				cfg.SubagentProvider = m.providerName
+				if m.registry != nil && m.registry.Get("deepseek") != nil {
+					cfg.SubagentProvider = "deepseek"
+				}
+			}
+			if cfg.SubagentModel == "" && m.registry != nil {
+				cfg.SubagentModel = m.registry.DefaultModelFor(cfg.SubagentProvider)
+			}
+			m.applyOrchestrationConfig(cfg)
+			return m.orchestrationToast(cfg)
+		case "off":
+			cfg := m.orch.cfg
+			cfg.Enabled = false
+			m.applyOrchestrationConfig(cfg)
+			return m.orchestrationToast(cfg)
+		case "status":
+			status := fmt.Sprintf("Orchestration: enabled=%v · Orchestrator=%s/%s · Subagents=%s/%s (max %d)",
+				m.orch.cfg.Enabled, m.orch.cfg.OrchestratorProvider, m.orch.cfg.OrchestratorModel,
+				m.orch.cfg.SubagentProvider, m.orch.cfg.SubagentModel, max(1, m.orch.cfg.MaxConcurrent))
+			m.addMessage(ChatMessage{Role: RoleSystem, Label: "GoCode", Content: status})
+			m.reflow()
+			return nil
+		default:
+			m.openOrchestrateDialog()
+			return nil
+		}
+	}
+
+	if !m.providerConfigured && (strings.EqualFold(input, "/model") || strings.HasPrefix(strings.ToLower(input), "/model ")) {
+		m.textarea.Reset()
+		m.openProviderPicker()
+		return m.showToast(toastInfo, "Configure a provider first before choosing a model")
+	}
+
+	// Regular prompts require an active provider first.
+	if !m.providerConfigured && !strings.HasPrefix(input, "/") {
+		m.openProviderPicker()
+		return m.showToast(toastInfo, "Choose a provider first (/provider)")
 	}
 
 	// A bare /sessions is a TUI affordance: it opens the picker instead of
@@ -884,14 +1034,17 @@ func (m *Model) submitPrompt() tea.Cmd {
 	case "/clear":
 		m.textarea.Reset()
 		m.clearScreen()
+		m.lastTurn = agent.TurnMetrics{}
+		m.lastTurnTokPerSec = 0
 		m.pendingClearScreen = true
+		m.suppressNextDoneMascot = true
 		inputCh := m.inputCh
 		go func() { inputCh <- "/clear" }()
-		return m.showToast(toastSuccess, "Cleared screen & session history")
+		return tea.Batch(m.showToast(toastSuccess, "Cleared screen & session history"), m.refreshSystemStatusCmd())
 	case "/cls", "/clear-screen":
 		m.textarea.Reset()
 		m.clearScreen()
-		return m.showToast(toastInfo, "Screen cleared (session history kept)")
+		return tea.Batch(m.showToast(toastInfo, "Screen cleared (session history kept)"), m.refreshSystemStatusCmd())
 	}
 
 	engineInput := input
@@ -907,7 +1060,10 @@ func (m *Model) submitPrompt() tea.Cmd {
 	m.streamChars = 0
 	m.streamBuf.Reset()
 	m.revealShown = 0
-	// No tokens yet, so show thinking rather than streaming.
+	// No tokens yet, so show thinking rather than streaming; invalidate any
+	// pending settle timer from a prior turn.
+	m.mascotSettleSeq++
+	m.suppressNextDoneMascot = false
 	m.mascot.setState(mascotThinking, msgNow())
 	// Advance the epoch every turn so stale ticks can't match later, and
 	// reset the clock latch so this turn's single chain can arm.
@@ -930,11 +1086,24 @@ func (m *Model) clearScreen() {
 	m.pendingTools = make(map[string]*toolCard)
 	m.streamBuf.Reset()
 	m.revealShown = 0
+	if !m.streaming {
+		m.mascotSettleSeq++
+		m.turnStarted = time.Time{}
+		m.mascot.setState(mascotIdle, msgNow())
+	}
 	m.cache.invalidate()
 	if m.ready {
 		m.flushNow()
 		m.viewport.GotoTop()
 	}
+}
+
+func (m *Model) armMascotSettle() tea.Cmd {
+	m.mascotSettleSeq++
+	seq := m.mascotSettleSeq
+	return tea.Tick(mascotSettleTTL, func(time.Time) tea.Msg {
+		return mascotSettleMsg{seq: seq}
+	})
 }
 
 // steerPrompt queues mid-turn input as steering: it is applied at the next
@@ -1093,11 +1262,23 @@ func (m Model) render() string {
 		return "\n  Initializing GoCode…\n"
 	}
 	g := calculateLayout(m.width, m.height)
-	chat := m.viewport.View()
+	var chat string
+	if m.inspectedSubagentID != "" {
+		chat = m.renderSubagentInspector(g.chatWidth, m.viewport.Height())
+	} else {
+		chat = m.viewport.View()
+	}
+	if topo := m.renderOrchestrationBar(g.chatWidth); topo != "" {
+		chat = lipgloss.JoinVertical(lipgloss.Left, topo, chat)
+	}
 	if chip := m.renderSteerChip(); chip != "" {
 		chat = lipgloss.JoinVertical(lipgloss.Left, chat, chip)
 	}
-	chat = lipgloss.JoinVertical(lipgloss.Left, chat, m.renderInputAreaWithPopup())
+	if m.inspectedSubagentID != "" {
+		chat = lipgloss.JoinVertical(lipgloss.Left, chat, m.renderReadOnlyComposerLock(m.chatContentWidth()))
+	} else {
+		chat = lipgloss.JoinVertical(lipgloss.Left, chat, m.renderInputAreaWithPopup())
+	}
 	if !g.compact {
 		chatW := max(1, g.chatWidth)
 		chat = lipgloss.NewStyle().Width(chatW).Render(chat)
@@ -1145,6 +1326,10 @@ func (m Model) render() string {
 			return placeModal(base, m.renderThemeEditor(), m.width, m.height)
 		case overlayShortcuts:
 			return placeModal(base, m.renderShortcutsDialog(), m.width, m.height)
+		case overlayProvider:
+			return placeModal(base, m.renderProviderPicker(), m.width, m.height)
+		case overlayOrchestrate:
+			return placeModal(base, m.renderOrchestrateDialog(), m.width, m.height)
 		}
 	}
 	return base
@@ -1159,7 +1344,11 @@ func (m *Model) renderStatusBar() string {
 	// spinner and the shimmer band can never disagree about the frame.
 	now := msgNow()
 
-	head := statusProviderStyle.Render(m.providerName)
+	provDisplay := m.providerName
+	if provDisplay == "" {
+		provDisplay = "no provider"
+	}
+	head := statusProviderStyle.Render(provDisplay)
 	if m.readOnlyTurn {
 		head = badge("READONLY", activeTheme.Tokens.Info) + " " + head
 	}
@@ -1196,7 +1385,7 @@ func (m *Model) renderStatusBar() string {
 
 	left := head
 	room := contentWidth - fixed - cellWidth(right) - hintRoom
-	if room >= minModelWidth {
+	if m.modelName != "" && room >= minModelWidth {
 		left += statusSeparator + statusModelStyle.Render(truncateToWidth(m.modelName, room))
 	}
 	if metrics != "" {
@@ -1255,8 +1444,10 @@ func (m *Model) currentTokPerSec(now time.Time) (float64, bool) {
 // missing measurement is omitted rather than rendered as zero.
 func (m *Model) renderTurnMetrics() string {
 	var parts []string
-	if !m.turnStarted.IsZero() {
-		parts = append(parts, formatTurnElapsed(time.Since(m.turnStarted)))
+	if m.streaming && !m.turnStarted.IsZero() {
+		parts = append(parts, formatTurnElapsed(msgNow().Sub(m.turnStarted)))
+	} else if !m.streaming && m.lastTurn.Elapsed > 0 {
+		parts = append(parts, formatTurnElapsed(m.lastTurn.Elapsed))
 	}
 	if m.lastTurn.PromptTokens > 0 || m.lastTurn.CompletionTokens > 0 {
 		parts = append(parts, fmt.Sprintf("↑%s ↓%s",
@@ -1364,6 +1555,12 @@ func (m *Model) renderInputAreaWithPopup() string {
 			popupRendered = true
 		}
 	}
+	if m.slashComp.open {
+		if popup := m.renderSlashCompletion(); popup != "" {
+			area = lipgloss.JoinVertical(lipgloss.Left, popup, area)
+			popupRendered = true
+		}
+	}
 	if !popupRendered {
 		if comp := m.renderCompanionStage(m.chatContentWidth()); comp != "" {
 			area = lipgloss.JoinVertical(lipgloss.Left, comp, area)
@@ -1418,6 +1615,12 @@ func (m *Model) renderSteerChip() string {
 func (m *Model) viewportHeight() int {
 	g := calculateLayout(m.width, m.height)
 	footerH := lipgloss.Height(m.renderInputAreaWithPopup()) + 1 // merged status/help row
+	if m.inspectedSubagentID != "" {
+		footerH = lipgloss.Height(m.renderReadOnlyComposerLock(m.chatContentWidth())) + 1
+	}
+	if topo := m.renderOrchestrationBar(g.chatWidth); topo != "" {
+		footerH += lipgloss.Height(topo)
+	}
 	if chip := m.renderSteerChip(); chip != "" {
 		footerH += lipgloss.Height(chip)
 	}

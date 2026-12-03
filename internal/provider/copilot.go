@@ -77,6 +77,24 @@ func (p *CopilotProvider) Name() string {
 	return "copilot"
 }
 
+func (p *CopilotProvider) DefaultModel() string {
+	if m := strings.TrimSpace(p.cfg.DefaultModel); m != "" {
+		return m
+	}
+	return "gpt-4.1"
+}
+
+func (p *CopilotProvider) IsConfigured() bool {
+	return p.HasToken()
+}
+
+func (p *CopilotProvider) StatusDetail() string {
+	if p.HasToken() {
+		return "OAuth ready"
+	}
+	return "run gocode auth copilot"
+}
+
 // oauthToken prefers env var, falls back to file from `gocode auth copilot`.
 func (p *CopilotProvider) oauthToken() string {
 	if p.cfg.OAuthTokenEnv != "" {

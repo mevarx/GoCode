@@ -71,8 +71,8 @@ func (a *AgentLoop) autoCompactNow(ctx context.Context, force bool) bool {
 	}
 
 	var p provider.Provider
-	if active, err := a.Registry.Active(); err == nil {
-		p = active
+	if resolved, _, err := a.resolveProvider(); err == nil {
+		p = resolved
 	}
 
 	// PreCompact/PostCompact wrap the summary request. The trigger rides
@@ -80,7 +80,7 @@ func (a *AgentLoop) autoCompactNow(ctx context.Context, force bool) bool {
 	a.installCompactHooks(cm)
 	ctx = withCompactTrigger(ctx, "auto")
 
-	outcome := cm.AutoCompactHistory(ctx, p, a.Session.Model(), history)
+	outcome := cm.AutoCompactHistory(ctx, p, a.resolveModel(), history)
 	if errors.Is(outcome.SummaryErr, ErrCompactBlockedByHook) {
 		reason := strings.TrimPrefix(outcome.SummaryErr.Error(), ErrCompactBlockedByHook.Error()+": ")
 		a.emit(LoopEvent{Kind: EventNotice, Text: fmt.Sprintf("[Context compaction blocked by hook: %s]", reason)})

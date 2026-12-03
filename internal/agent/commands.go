@@ -131,9 +131,16 @@ func init() {
 		},
 		{
 			Name:        "/provider",
-			Description: "Switch active provider",
-			Usage:       "/provider <name>",
+			Description: "Choose or switch active provider mid-session",
+			Usage:       "/provider [name] [model]",
 			Handle:      handleProvider,
+		},
+		{
+			Name:        "/orchestrate",
+			Aliases:     []string{"/orch"},
+			Description: "Configure multi-provider orchestrator & subagents",
+			Usage:       "/orchestrate [on|off|status]",
+			Handle:      handleOrchestrate,
 		},
 		{
 			Name:        "/model",
@@ -413,19 +420,58 @@ func handleProviders(cmdCtx CommandContext, _ string) CommandResult {
 func handleProvider(cmdCtx CommandContext, arg string) CommandResult {
 	ctx := cmdCtx.Context()
 	if arg == "" {
-		return CommandResult{Handled: true, Output: fmt.Sprintf("Active Provider: %s (use '/provider <name>' to switch)", cmdCtx.Registry.ActiveName())}
+		active := cmdCtx.Registry.ActiveName()
+		if active == "" {
+			return CommandResult{Handled: true, Output: "No active provider configured (use '/provider <name>' to select one)."}
+		}
+		return CommandResult{Handled: true, Output: fmt.Sprintf("Active Provider: %s (model: %s — use '/provider <name> [model]' to switch)", active, cmdCtx.Session.Model())}
 	}
-	if err := cmdCtx.Registry.Switch(arg); err != nil {
+	fields := strings.Fields(arg)
+	provName := fields[0]
+	explicitModel := ""
+	if len(fields) > 1 {
+		explicitModel = fields[1]
+	}
+	if err := cmdCtx.Registry.Switch(provName); err != nil {
 		return CommandResult{Handled: true, Error: fmt.Errorf("error switching provider: %w", err)}
 	}
-	cmdCtx.Session.SetProvider(arg)
-	out := fmt.Sprintf("Switched provider to %s.", arg)
+	cmdCtx.Session.SetProvider(provName)
+	nextModel := explicitModel
+	if nextModel == "" {
+		nextModel = cmdCtx.Registry.DefaultModelFor(provName)
+	}
+	if nextModel == "" {
+		if activeProv, err := cmdCtx.Registry.Active(); err == nil && activeProv != nil {
+			if models, err := activeProv.Models(ctx); err == nil && len(models) > 0 {
+				nextModel = models[0]
+			}
+		}
+	}
+	if nextModel != "" {
+		cmdCtx.Session.SetModel(nextModel)
+	}
+	opts := DefaultPromptOptions(cmdCtx.WorkspaceRoot, provName, cmdCtx.Session.Model())
+	opts.Scratchpad = cmdCtx.Session.Scratchpad()
+	cmdCtx.Session.SetSystemMessage(BuildSystemPromptWithOptions(opts))
+
+	out := fmt.Sprintf("Switched provider to %s", provName)
+	if nextModel != "" {
+		out += fmt.Sprintf(" (model: %s)", nextModel)
+	}
+	out += "."
 	if activeProv, err := cmdCtx.Registry.Active(); err == nil && activeProv != nil {
 		if models, err := activeProv.Models(ctx); err == nil && len(models) > 0 {
 			out += fmt.Sprintf("\nAvailable models: %s", strings.Join(models, ", "))
 		}
 	}
 	return CommandResult{Handled: true, Output: out}
+}
+
+func handleOrchestrate(_ CommandContext, _ string) CommandResult {
+	return CommandResult{
+		Handled: true,
+		Output:  "Use /orchestrate in the TUI to configure multi-provider orchestration.",
+	}
 }
 
 func handleModel(cmdCtx CommandContext, arg string) CommandResult {

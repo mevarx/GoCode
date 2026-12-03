@@ -257,6 +257,7 @@ func runAgent(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return fmt.Errorf("failed to initialize ollama provider: %w", err)
 	}
+	ollamaProvider.WithDefaultModel(cfg.Provider.Ollama.DefaultModel)
 	providerRegistry.Register(ollamaProvider)
 
 	for _, name := range gatewayProviderNames {
@@ -308,43 +309,36 @@ func runAgent(cmd *cobra.Command, args []string) error {
 		}
 	}
 
-	providerName := cfg.Provider.Default
-	if flagProvider != "" {
-		providerName = flagProvider
-	} else if activeSessionRec != nil && activeSessionRec.Provider != "" {
-		providerName = activeSessionRec.Provider
-	}
+	providerConfigured := !flagTUI || flagHeadless || cfg.Provider.DefaultLocked || flagProvider != "" || (activeSessionRec != nil && activeSessionRec.Provider != "")
 
-	if err := providerRegistry.Switch(providerName); err != nil {
-		return fmt.Errorf("failed to select provider: %w", err)
+	providerName := ""
+	if providerConfigured {
+		providerName = cfg.Provider.Default
+		if flagProvider != "" {
+			providerName = flagProvider
+		} else if activeSessionRec != nil && activeSessionRec.Provider != "" {
+			providerName = activeSessionRec.Provider
+		}
+		if err := providerRegistry.Switch(providerName); err != nil {
+			if !flagTUI || flagHeadless || flagProvider != "" {
+				return fmt.Errorf("failed to select provider: %w", err)
+			}
+			slog.Warn("failed to select configured provider; starting unconfigured", "provider", providerName, "error", err)
+			providerRegistry.ClearActive()
+			providerName = ""
+			providerConfigured = false
+		}
+	} else {
+		providerRegistry.ClearActive()
 	}
 
 	var model string
 	if flagModel != "" {
 		model = flagModel
-	} else if activeSessionRec != nil && activeSessionRec.Model != "" {
+	} else if activeSessionRec != nil && activeSessionRec.Model != "" && providerConfigured {
 		model = activeSessionRec.Model
-	} else {
-		switch providerName {
-		case "ollama":
-			model = cfg.Provider.Ollama.DefaultModel
-			if model == "" {
-				ollamaCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-				defer cancel()
-				if models, err := ollamaProvider.Models(ollamaCtx); err == nil && len(models) > 0 {
-					model = models[0]
-				} else {
-					model = "codellama"
-				}
-			}
-		case "anthropic":
-			model = cfg.Provider.Anthropic.DefaultModel
-		case "copilot":
-			model = cfg.Provider.Copilot.DefaultModel
-		default:
-			gCfg := gatewayConfigFor(cfg.Provider, providerName)
-			model = gCfg.DefaultModel
-		}
+	} else if providerName != "" {
+		model = providerRegistry.DefaultModelFor(providerName)
 	}
 
 	var sess *agent.Session
@@ -515,7 +509,12 @@ func runAgent(cmd *cobra.Command, args []string) error {
 	if flagTUI {
 		motion := tui.MotionSettings{Mode: cfg.TUI.Motion, SmoothStreaming: cfg.TUI.SmoothStreaming}
 		theme := tui.ThemeSettings{Name: cfg.TUI.ActiveTheme, Transparent: cfg.TUI.Transparent, ConfigPath: flagConfig}
-		sidebar := tui.SidebarInfo{SessionID: sess.ID(), MCPServers: mcpServerNames(cfg)}
+		sidebar := tui.SidebarInfo{
+			SessionID:          sess.ID(),
+			MCPServers:         mcpServerNames(cfg),
+			ProviderConfigured: providerConfigured,
+			ProviderLocked:     cfg.Provider.DefaultLocked,
+		}
 		if sess.Store() != nil {
 			if rec, err := sess.Store().GetSession(sess.ID()); err == nil && rec != nil {
 				sidebar.SessionTitle = rec.Title

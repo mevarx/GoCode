@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
@@ -80,6 +81,9 @@ type ContextConfig struct {
 // ProviderConfig specifies provider settings.
 type ProviderConfig struct {
 	Default string `toml:"default"`
+	// DefaultLocked records that the user explicitly locked Default (either on
+	// initial provider setup or when choosing a new default in /provider).
+	DefaultLocked bool `toml:"default_locked,omitempty"`
 	// StreamUsage asks OpenAI-compatible gateways to report token usage on the
 	// final stream chunk (stream_options.include_usage). Parsing usage is
 	// always on; this only makes providers that hide it by default send it.
@@ -694,4 +698,101 @@ func writeConfigFile(cfg Config, path string) error {
 	}
 
 	return nil
+}
+
+// SetProviderDefaultModel updates the default_model configured for providerName.
+func SetProviderDefaultModel(cfg *Config, providerName, model string) {
+	if cfg == nil {
+		return
+	}
+	model = strings.TrimSpace(model)
+	if model == "" {
+		return
+	}
+	switch strings.ToLower(strings.TrimSpace(providerName)) {
+	case "ollama":
+		cfg.Provider.Ollama.DefaultModel = model
+	case "omniroute":
+		cfg.Provider.OmniRoute.DefaultModel = model
+	case "openai":
+		cfg.Provider.OpenAI.DefaultModel = model
+	case "gemini":
+		cfg.Provider.Gemini.DefaultModel = model
+	case "groq":
+		cfg.Provider.Groq.DefaultModel = model
+	case "openrouter":
+		cfg.Provider.OpenRouter.DefaultModel = model
+	case "anthropic":
+		cfg.Provider.Anthropic.DefaultModel = model
+	case "qwen":
+		cfg.Provider.Qwen.DefaultModel = model
+	case "kimi":
+		cfg.Provider.Kimi.DefaultModel = model
+	case "hermes":
+		cfg.Provider.Hermes.DefaultModel = model
+	case "xai":
+		cfg.Provider.XAI.DefaultModel = model
+	case "mistral":
+		cfg.Provider.Mistral.DefaultModel = model
+	case "mistral-vibe":
+		cfg.Provider.MistralVibe.DefaultModel = model
+	case "minimax":
+		cfg.Provider.MiniMax.DefaultModel = model
+	case "deepseek":
+		cfg.Provider.DeepSeek.DefaultModel = model
+	case "together":
+		cfg.Provider.Together.DefaultModel = model
+	case "fireworks":
+		cfg.Provider.Fireworks.DefaultModel = model
+	case "cerebras":
+		cfg.Provider.Cerebras.DefaultModel = model
+	case "zhipu":
+		cfg.Provider.Zhipu.DefaultModel = model
+	case "nvidia":
+		cfg.Provider.Nvidia.DefaultModel = model
+	case "opencode-go":
+		cfg.Provider.OpenCodeGo.DefaultModel = model
+	case "commandcode":
+		cfg.Provider.CommandCode.DefaultModel = model
+	case "copilot":
+		cfg.Provider.Copilot.DefaultModel = model
+	default:
+		if cfg.Provider.Custom == nil {
+			return
+		}
+		if g, ok := cfg.Provider.Custom[providerName]; ok {
+			g.DefaultModel = model
+			cfg.Provider.Custom[providerName] = g
+		}
+	}
+}
+
+// SaveProviderSelection persists the user's provider choice and/or default model
+// into configPath (or ConfigFilePath when configPath is empty).
+func SaveProviderSelection(configPath, providerName, model string, lockDefaultProvider, saveDefaultModel bool) error {
+	var cfg Config
+	var err error
+	if configPath != "" {
+		cfg, err = LoadFromPath(configPath)
+		if errors.Is(err, os.ErrNotExist) {
+			cfg = DefaultConfig()
+			err = nil
+		}
+	} else {
+		cfg, err = Load()
+	}
+	if err != nil {
+		return err
+	}
+	if lockDefaultProvider && strings.TrimSpace(providerName) != "" {
+		cfg.Provider.Default = strings.TrimSpace(providerName)
+		cfg.Provider.DefaultLocked = true
+	}
+	if saveDefaultModel && strings.TrimSpace(model) != "" {
+		SetProviderDefaultModel(&cfg, providerName, model)
+	}
+	if configPath != "" {
+		return SaveToPath(cfg, configPath)
+	}
+	return Save(cfg)
 }

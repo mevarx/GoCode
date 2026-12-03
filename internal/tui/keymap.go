@@ -68,6 +68,7 @@ const (
 
 	actThemeOpen     keyAction = "theme-open"
 	actShortcutsOpen keyAction = "shortcuts-open"
+	actAgentInspect  keyAction = "agent-inspect"
 
 	// focus model.
 	actFocusEditor  keyAction = "focus-editor"
@@ -118,6 +119,7 @@ var keyBindings = []keyBinding{
 	{Keys: []string{"ctrl+p"}, Context: keyCtxGlobal, Action: actPaletteOpen, Help: "Ctrl+P commands"},
 	{Keys: []string{"ctrl+k"}, Context: keyCtxGlobal, Action: actPaletteOpen, Help: ""},
 	{Keys: []string{"ctrl+t"}, Context: keyCtxGlobal, Action: actThemeOpen, Help: "Ctrl+T themes"},
+	{Keys: []string{"ctrl+a"}, Context: keyCtxGlobal, Action: actAgentInspect, Help: "Ctrl+A inspect"},
 	{Keys: []string{"ctrl+/", "f1", "ctrl+_"}, Context: keyCtxGlobal, Action: actShortcutsOpen, Help: "Ctrl+/ shortcuts"},
 	// ctrl+end re-arms follow from any focus.
 	{Keys: []string{"ctrl+end"}, Context: keyCtxGlobal, Action: actFollowBottom, Help: ""},

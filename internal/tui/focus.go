@@ -81,6 +81,11 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 		return *m, nil
 	}
 
+	if key == "ctrl+a" && m.overlays.empty() && (m.orch.cfg.Enabled || len(m.orch.order) > 0) {
+		m.cycleAgentInspector()
+		return *m, nil
+	}
+
 	if kind, ok := m.overlays.top(); ok {
 		switch kind {
 		case overlayPalette:
@@ -97,12 +102,37 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 			return m.updateThemeEditor(msg)
 		case overlayShortcuts:
 			return m.updateShortcutsDialog(msg)
+		case overlayProvider:
+			return m.updateProviderPicker(msg)
+		case overlayOrchestrate:
+			return m.updateOrchestrateDialog(msg)
 		}
+	}
+
+	// Read-only Subagent Inspector: strictly block prompt typing/submission
+	// while the Orchestrator is directing the inspected worker.
+	if m.inspectedSubagentID != "" {
+		switch key {
+		case "esc":
+			m.exitSubagentInspector()
+		case "left", "right":
+			m.cycleAgentInspector()
+		case "up", "k":
+			m.orch.scroll = max(0, m.orch.scroll-1)
+		case "down", "j":
+			m.orch.scroll++
+		case "pgup", "b":
+			m.orch.scroll = max(0, m.orch.scroll-max(1, m.viewport.Height()/2))
+		case "pgdown", "f":
+			m.orch.scroll += max(1, m.viewport.Height()/2)
+		}
+		return *m, nil
 	}
 
 	if key == "esc" && m.streaming {
 		m.closeHelpPopup()
 		m.closeFileCompletion()
+		m.closeSlashCompletion()
 		return m.cancelOrQuit()
 	}
 
@@ -137,6 +167,9 @@ func (m *Model) handleEditorKey(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 	if m.fileComp.open {
 		return *m, m.updateFileCompletion(msg)
 	}
+	if m.slashComp.open {
+		return m.updateSlashCompletion(msg)
+	}
 
 	// Any key other than Tab abandons an in-progress command completion cycle.
 	if msg.String() != "tab" {
@@ -152,6 +185,10 @@ func (m *Model) handleEditorKey(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 	if binding, ok := lookupBindingIn(msg.String(), contexts...); ok {
 		switch binding.Action {
 		case actOpenPicker:
+			if !m.providerConfigured {
+				m.openProviderPicker()
+				return *m, m.showToast(toastInfo, "Configure a provider first (/provider)")
+			}
 			return *m, m.openModelPicker()
 		case actPaletteOpen:
 			m.openCommandPalette()
@@ -242,6 +279,7 @@ func (m *Model) forwardEditorKey(msg tea.KeyPressMsg) tea.Cmd {
 		}
 	}
 	m.syncFileCompletion()
+	m.syncSlashCompletion()
 	return tea.Batch(cmds...)
 }
 
@@ -340,6 +378,10 @@ func (m *Model) handleChatKey(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 	if b, ok := lookupBinding(keyCtxGlobal, key); ok {
 		switch b.Action {
 		case actOpenPicker:
+			if !m.providerConfigured {
+				m.openProviderPicker()
+				return *m, m.showToast(toastInfo, "Configure a provider first (/provider)")
+			}
 			return *m, m.openModelPicker()
 		case actPaletteOpen:
 			m.openCommandPalette()
@@ -390,6 +432,10 @@ func (m *Model) handleSidebarKey(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 	if b, ok := lookupBinding(keyCtxGlobal, key); ok {
 		switch b.Action {
 		case actOpenPicker:
+			if !m.providerConfigured {
+				m.openProviderPicker()
+				return *m, m.showToast(toastInfo, "Configure a provider first (/provider)")
+			}
 			return *m, m.openModelPicker()
 		case actPaletteOpen:
 			m.openCommandPalette()

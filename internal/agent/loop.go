@@ -57,7 +57,41 @@ const (
 	// EventPermissionModeChanged reports a permission mode switch.
 	// Must-deliver.
 	EventPermissionModeChanged
+	// EventSubagentUpdate streams lifecycle, output deltas, and tool activity
+	// from delegated subagents running under an orchestrator turn.
+	EventSubagentUpdate
 )
+
+// SubagentStatus classifies the current execution phase of a child subagent.
+type SubagentStatus string
+
+const (
+	SubagentQueued   SubagentStatus = "queued"
+	SubagentThinking SubagentStatus = "thinking"
+	SubagentWorking  SubagentStatus = "working"
+	SubagentTool     SubagentStatus = "tool"
+	SubagentDone     SubagentStatus = "done"
+	SubagentError    SubagentStatus = "error"
+)
+
+// SubagentEvent reports live telemetry, text deltas, and tool activity from a
+// delegated child subagent to the front-end read-only inspector.
+type SubagentEvent struct {
+	ID         string
+	Role       string
+	Provider   string
+	Model      string
+	Task       string
+	Status     SubagentStatus
+	Delta      string
+	ToolName   string
+	ToolArgs   string
+	ToolResult string
+	ToolIsErr  bool
+	Summary    string
+	Elapsed    time.Duration
+	Tokens     int
+}
 
 // LoopEvent is a single thing the agent loop wants the UI to show.
 // The loop reports rather than prints; each UI supplies a renderer.
@@ -97,6 +131,8 @@ type LoopEvent struct {
 	// Err=context.Canceled but Cancelled=false — it ran and kept its partial
 	// output. Front-ends use the flag to tell settlements from real turns.
 	Cancelled bool
+	// Subagent carries live worker progress on EventSubagentUpdate.
+	Subagent *SubagentEvent
 }
 
 // maxDisplayedToolOutput caps rendered tool output; the full result still
@@ -200,6 +236,15 @@ type AgentLoop struct {
 	// sequences, the cancel high-water mark, the active registration and the
 	// FIFO queue of pending prompts. Zero-value ready; see dispatch.go.
 	dispatch turnDispatcher
+
+	// ProviderOverride and ModelOverride pin a loop (e.g. a subagent) to a
+	// specific provider/model without mutating Registry.Active().
+	ProviderOverride provider.Provider
+	ModelOverride    string
+	// Orchestration configures heterogeneous multi-provider delegation.
+	Orchestration OrchestrationConfig
+	// isChildAgent disables mutating shared gate observers for concurrent workers.
+	isChildAgent bool
 }
 
 func NewAgentLoop(registry *provider.Registry, session *Session, toolReg *tools.Registry, approval *tools.ApprovalGate) *AgentLoop {
@@ -336,16 +381,54 @@ func (a *AgentLoop) toolSpecsAsProvider() []provider.ToolSpec {
 	return providerSpecs
 }
 
+// resolveProvider returns the provider and name this loop should call.
+// Pinned loops (e.g. orchestrator subagents) honor ProviderOverride cleanly
+// without touching Registry.Active().
+func (a *AgentLoop) resolveProvider() (provider.Provider, string, error) {
+	if a.ProviderOverride != nil {
+		return a.ProviderOverride, a.ProviderOverride.Name(), nil
+	}
+	if a.Registry == nil {
+		return nil, "", fmt.Errorf("no provider configured — run /provider to choose a provider")
+	}
+	p, err := a.Registry.Active()
+	if err != nil {
+		return nil, "", fmt.Errorf("no active provider configured — run /provider to choose one (%w)", err)
+	}
+	return p, p.Name(), nil
+}
+
+// resolveModel returns the model identifier this loop should send.
+func (a *AgentLoop) resolveModel() string {
+	if strings.TrimSpace(a.ModelOverride) != "" {
+		return a.ModelOverride
+	}
+	if a.Session != nil {
+		return a.Session.Model()
+	}
+	return ""
+}
+
 // EnsureSystemPrompt installs the prompt for the current run, replacing any
 // prompt carried over from a resumed transcript. Workspace, branch and
 // AGENTS.md context are per-run; a stored prompt would describe the old repo.
 func (a *AgentLoop) EnsureSystemPrompt() {
-	opts := DefaultPromptOptions(a.WorkspaceRoot, a.Registry.ActiveName(), a.Session.Model())
+	provName := ""
+	if a.ProviderOverride != nil {
+		provName = a.ProviderOverride.Name()
+	} else if a.Registry != nil {
+		provName = a.Registry.ActiveName()
+	}
+	opts := DefaultPromptOptions(a.WorkspaceRoot, provName, a.resolveModel())
 	if a.Plan != nil {
 		opts.Plan = a.Plan.Render()
 	}
 	opts.Scratchpad = a.Session.Scratchpad()
-	a.Session.SetSystemMessage(BuildSystemPromptWithOptions(opts))
+	prompt := BuildSystemPromptWithOptions(opts)
+	if a.Orchestration.Enabled {
+		prompt += "\n\n" + orchestrationSystemAddendum(a.Orchestration)
+	}
+	a.Session.SetSystemMessage(prompt)
 }
 
 // executeTurn runs one admitted turn: slash command or full agent turn with
@@ -473,7 +556,7 @@ func (a *AgentLoop) streamResponse(ctx context.Context, m *turnMetrics) error {
 // returning a restore func. Chaining rather than replacing keeps a caller's
 // own observer working.
 func (a *AgentLoop) observeApprovals(m *turnMetrics) func() {
-	if a.Approval == nil {
+	if a.Approval == nil || a.isChildAgent {
 		return func() {}
 	}
 	prev := a.Approval.OnDecision
@@ -499,11 +582,20 @@ func (a *AgentLoop) streamResponseGuarded(ctx context.Context, guard *LoopGuard,
 		// text is accounted for by both.
 		a.drainSteering()
 
-		p, err := a.Registry.Active()
+		p, activeProvName, err := a.resolveProvider()
 		if err != nil {
 			return err
 		}
-		model := a.Session.Model()
+		model := a.resolveModel()
+		if a.Orchestration.Enabled && a.Orchestration.OrchestratorProvider != "" && !a.isChildAgent {
+			if op := a.Registry.Get(a.Orchestration.OrchestratorProvider); op != nil {
+				p = op
+				activeProvName = op.Name()
+			}
+			if a.Orchestration.OrchestratorModel != "" {
+				model = a.Orchestration.OrchestratorModel
+			}
+		}
 		providerToolSpecs := a.toolSpecsAsProvider()
 
 		// Resolve the budget each round so a /model switch takes effect on the
@@ -628,7 +720,7 @@ func (a *AgentLoop) streamResponseGuarded(ctx context.Context, guard *LoopGuard,
 		if fullResponse.Len() == 0 && len(toolCalls) == 0 && !isTruncationFinish(finishReason) {
 			a.emit(LoopEvent{
 				Kind: EventNotice,
-				Text: fmt.Sprintf("[No response received from provider %q. Verify provider API keys/credentials or switch with /provider]", a.Registry.ActiveName()),
+				Text: fmt.Sprintf("[No response received from provider %q. Verify provider API keys/credentials or switch with /provider]", activeProvName),
 			})
 		}
 
@@ -715,7 +807,7 @@ func (a *AgentLoop) handleToolCallsWithVerify(ctx context.Context, toolCalls []p
 // any approved call in the round uses a tool that can modify the workspace.
 // Denied calls are not approved and therefore do not count.
 func (a *AgentLoop) observeMutations(mutated *bool) func() {
-	if a.Approval == nil {
+	if a.Approval == nil || a.isChildAgent {
 		return func() {}
 	}
 	prev := a.Approval.OnDecision

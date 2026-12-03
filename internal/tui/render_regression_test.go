@@ -1,12 +1,16 @@
 package tui
 
 import (
+	"context"
+	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/mevarx/GoCode/internal/agent"
 	"github.com/mevarx/GoCode/internal/config"
 	"github.com/mevarx/GoCode/internal/provider"
 	"github.com/mevarx/GoCode/internal/tools"
@@ -570,5 +574,406 @@ func TestGlobalShortcutsDialogWorksWhileStreaming(t *testing.T) {
 	}
 	if !m.streaming {
 		t.Fatal("closing shortcuts interrupted active stream")
+	}
+}
+
+func TestCompanionSettlesBackToIdleAfterDoneAndError(t *testing.T) {
+	restoreTheme(t)
+	m := drive(newTestModel(nil), tea.WindowSizeMsg{Width: 120, Height: 34})
+	w := m.chatContentWidth()
+
+	m.streaming = true
+	next, cmd := m.Update(agentDoneMsg{})
+	m = next.(Model)
+	if cmd == nil {
+		t.Fatal("agentDoneMsg returned nil cmd; mascot settle timer missing")
+	}
+	if m.mascot.state != mascotSuccess {
+		t.Fatalf("after clean done: mascot.state = %v, want mascotSuccess", m.mascot.state)
+	}
+	// Stale seq must not settle early.
+	m = drive(m, mascotSettleMsg{seq: m.mascotSettleSeq - 1})
+	if m.mascot.state != mascotSuccess {
+		t.Fatalf("stale mascotSettleMsg settled mascot prematurely to %v", m.mascot.state)
+	}
+	// Active seq must relax cleanly back to ready.
+	m = drive(m, mascotSettleMsg{seq: m.mascotSettleSeq})
+	if m.mascot.state != mascotIdle {
+		t.Fatalf("mascotSettleMsg did not relax mascotSuccess -> mascotIdle, got %v", m.mascot.state)
+	}
+	if !strings.Contains(stripANSI(m.renderCompanionStage(w)), "ready") {
+		t.Fatalf("settled companion stage missing ready")
+	}
+
+	// Error state also settles cleanly back to idle.
+	m.streaming = true
+	m = drive(m, agentDoneMsg{err: errors.New("boom")})
+	if m.mascot.state != mascotError {
+		t.Fatalf("after error done: mascot.state = %v, want mascotError", m.mascot.state)
+	}
+	m = drive(m, mascotSettleMsg{seq: m.mascotSettleSeq})
+	if m.mascot.state != mascotIdle {
+		t.Fatalf("mascotSettleMsg did not relax mascotError -> mascotIdle, got %v", m.mascot.state)
+	}
+}
+
+func TestAgentDoneClearsOrphanedPendingToolsAndTurnStarted(t *testing.T) {
+	restoreTheme(t)
+	m := drive(newTestModel(nil), tea.WindowSizeMsg{Width: 120, Height: 34})
+	m.streaming = true
+	m.turnStarted = msgNow().Add(-5 * time.Second)
+	m.lastTurn = agent.TurnMetrics{Elapsed: 3 * time.Second, PromptTokens: 100, CompletionTokens: 50}
+	m = drive(m, agentToolStartMsg{name: "file_read", toolCallID: "orphan-1", args: `{}`})
+	if len(m.pendingTools) == 0 {
+		t.Fatal("setup: pendingTools was empty")
+	}
+
+	m = drive(m, agentDoneMsg{})
+	if len(m.pendingTools) != 0 {
+		t.Fatalf("pendingTools not cleared after agentDoneMsg: %d left", len(m.pendingTools))
+	}
+	if !m.turnStarted.IsZero() {
+		t.Fatalf("turnStarted not cleared after agentDoneMsg: %v", m.turnStarted)
+	}
+	if got := m.renderTurnMetrics(); !strings.Contains(got, "3s") {
+		t.Fatalf("settled renderTurnMetrics() = %q, want fixed 3s", got)
+	}
+}
+
+func TestCompanionKeepsCutoutEyesInEveryStateOnOLEDMono(t *testing.T) {
+	restoreTheme(t)
+	if _, err := ActivateTheme("oled-mono"); err != nil {
+		t.Fatalf("activate oled-mono: %v", err)
+	}
+	m := drive(newTestModel(nil), tea.WindowSizeMsg{Width: 120, Height: 34})
+	w := m.chatContentWidth()
+
+	states := []struct {
+		name string
+		prep func(*Model)
+	}{
+		{"idle", func(mm *Model) { mm.mascot.setState(mascotIdle, msgNow()) }},
+		{"thinking", func(mm *Model) { mm.streaming = true; mm.mascot.setState(mascotThinking, msgNow()) }},
+		{"streaming", func(mm *Model) { mm.pendingTools = map[string]*toolCard{}; mm.mascot.setState(mascotWorking, msgNow()) }},
+		{"tool", func(mm *Model) {
+			*mm = drive(*mm, agentToolStartMsg{name: "shell_exec", toolCallID: "t1", args: `{}`})
+			mm.mascot.setState(mascotWorking, msgNow())
+		}},
+		{"done", func(mm *Model) {
+			mm.streaming = false
+			mm.pendingTools = map[string]*toolCard{}
+			mm.mascot.setState(mascotSuccess, msgNow())
+		}},
+		{"error", func(mm *Model) { mm.streaming = false; mm.mascot.setState(mascotError, msgNow()) }},
+	}
+
+	for _, tc := range states {
+		tc.prep(&m)
+		stage := stripANSI(m.renderCompanionStage(w))
+		lines := strings.Split(stage, "\n")
+		if len(lines) != 2 {
+			t.Fatalf("%s: expected 2 rows, got %d: %q", tc.name, len(lines), stage)
+		}
+		// Face row (row 1) must have transparent upper-half cutout eyes ("▄"), not an unbroken rectangle.
+		if !strings.ContainsRune(lines[1], '▄') {
+			t.Errorf("%s: companion lost cutout eye cells on face row: %q", tc.name, lines[1])
+		}
+	}
+}
+
+type tuiTestProvider struct {
+	name         string
+	defaultModel string
+	configured   bool
+	detail       string
+	models       []string
+}
+
+func (p *tuiTestProvider) Name() string { return p.name }
+func (p *tuiTestProvider) Models(context.Context) ([]string, error) {
+	return append([]string(nil), p.models...), nil
+}
+func (p *tuiTestProvider) Stream(context.Context, string, []provider.Message, []provider.ToolSpec) (<-chan provider.StreamChunk, error) {
+	ch := make(chan provider.StreamChunk)
+	close(ch)
+	return ch, nil
+}
+func (p *tuiTestProvider) DefaultModel() string { return p.defaultModel }
+func (p *tuiTestProvider) IsConfigured() bool   { return p.configured }
+func (p *tuiTestProvider) StatusDetail() string { return p.detail }
+
+func TestSlashPopupFiltersAndHidesModelUntilProviderConfigured(t *testing.T) {
+	restoreTheme(t)
+	m := drive(NewModel("", "", "0.8.5", "", NewApprovalBridge(), make(chan string, 1), make(chan string, 1), make(chan tea.Msg, 16), make(chan struct{}, 1), nil, testMotion()),
+		tea.WindowSizeMsg{Width: 120, Height: 34},
+	)
+	if m.providerConfigured {
+		t.Fatal("fresh unconfigured model should start with providerConfigured == false")
+	}
+
+	// /model must be hidden across catalog, palette, hero card, and / popup until a provider is configured.
+	for _, spec := range m.visibleCommandCatalog() {
+		if spec.Name == "/model" {
+			t.Fatal("/model should be hidden in visibleCommandCatalog before provider setup")
+		}
+	}
+	for _, it := range m.paletteItems {
+		if pi, ok := it.(commandItem); ok && pi.Name == "/model" {
+			t.Fatal("/model should be hidden in Command Palette before provider setup")
+		}
+	}
+	heroView := stripANSI(m.View().Content)
+	if strings.Contains(heroView, "/model") {
+		t.Fatalf("hero quick-start should hide /model before provider setup:\n%s", heroView)
+	}
+
+	// Typing "/" opens the live popup; typing "pr" narrows to include /provider (+ /providers).
+	for _, r := range []rune{'/', 'p', 'r'} {
+		m = pressKey(m, tea.KeyPressMsg{Code: r, Text: string(r)})
+	}
+	if !m.slashComp.open {
+		t.Fatal("expected live slash completion popup to open on /pr")
+	}
+	foundProvider := false
+	for _, it := range m.slashComp.items {
+		if it.insert == "/provider" {
+			foundProvider = true
+			break
+		}
+	}
+	if !foundProvider {
+		t.Fatalf("expected /provider in matches for /pr, got %+v", m.slashComp.items)
+	}
+	popupView := stripANSI(m.View().Content)
+	if !strings.Contains(popupView, "/ commands") || !strings.Contains(popupView, "/provider") {
+		t.Fatalf("slash popup did not render /provider above composer:\n%s", popupView)
+	}
+
+	// Close slash popup, clear composer, and open /help via typing to confirm /model stays hidden while unconfigured.
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyEsc})
+	m.textarea.SetValue("")
+	for _, r := range []rune{'/', 'h', 'e', 'l', 'p'} {
+		m = pressKey(m, tea.KeyPressMsg{Code: r, Text: string(r)})
+	}
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if !m.helpPopup.open {
+		t.Fatal("expected /help popup to open")
+	}
+	for _, it := range m.helpPopup.items {
+		if it.Name == "/model" {
+			t.Fatal("/help should hide /model before provider setup")
+		}
+	}
+	m.closeHelpPopup()
+
+	// Configuring a provider unlocks /model in catalog, palette, and /m popup.
+	m.applyProviderSwitch("ollama", "codellama", false, false)
+	if !m.providerConfigured {
+		t.Fatal("applyProviderSwitch did not mark providerConfigured = true")
+	}
+	foundModel := false
+	for _, spec := range m.visibleCommandCatalog() {
+		if spec.Name == "/model" {
+			foundModel = true
+			break
+		}
+	}
+	if !foundModel {
+		t.Fatal("/model remained hidden after provider setup")
+	}
+	m.textarea.SetValue("")
+	for _, r := range []rune{'/', 'm', 'o'} {
+		m = pressKey(m, tea.KeyPressMsg{Code: r, Text: string(r)})
+	}
+	foundInPopup := false
+	for _, it := range m.slashComp.items {
+		if it.insert == "/model" {
+			foundInPopup = true
+			break
+		}
+	}
+	if !foundInPopup {
+		t.Fatalf("/model missing from slash popup after provider setup: %+v", m.slashComp.items)
+	}
+}
+
+func TestProviderWizardPingLockDefaultAndUnlockModel(t *testing.T) {
+	restoreTheme(t)
+	tmpDir := t.TempDir()
+	cfgPath := filepath.Join(tmpDir, "config.toml")
+	reg := provider.NewRegistry()
+	reg.Register(&tuiTestProvider{
+		name:         "ollama",
+		defaultModel: "alpha-base",
+		configured:   true,
+		detail:       "ready",
+		models:       []string{"alpha-base", "alpha-pro"},
+	})
+	reg.ClearActive()
+
+	m := NewModel("", "", "0.8.5", tmpDir, NewApprovalBridge(), make(chan string, 1), make(chan string, 1), make(chan tea.Msg, 16), make(chan struct{}, 1), nil, testMotion())
+	m.configPath = cfgPath
+	m.registry = reg
+	m = drive(m, tea.WindowSizeMsg{Width: 110, Height: 34})
+
+	// Launch /provider from the composer.
+	m.textarea.SetValue("/provider")
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if !m.overlays.has(overlayProvider) || m.providerWiz.step != providerStepSelect {
+		t.Fatalf("expected overlayProvider at select step, has=%v step=%v", m.overlays.has(overlayProvider), m.providerWiz.step)
+	}
+
+	// Pick first provider -> asks for ping test, pre-checking lockDefaultProv on fresh install.
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if m.providerWiz.step != providerStepPingAsk {
+		t.Fatalf("step = %v, want providerStepPingAsk", m.providerWiz.step)
+	}
+	if !m.providerWiz.lockDefaultProv {
+		t.Fatal("fresh unlocked setup should pre-check lockDefaultProv for initial provider")
+	}
+
+	// Confirm live ping test -> moves to pinging, then simulated async ping result arrives.
+	m = pressKey(m, tea.KeyPressMsg{Code: 'y', Text: "y"})
+	if m.providerWiz.step != providerStepPinging {
+		t.Fatalf("step = %v, want providerStepPinging", m.providerWiz.step)
+	}
+	// First verify offline ping lands on providerStepPingResult and allows [R] retry.
+	seq := m.providerWiz.pingSeq
+	m = drive(m, providerPingMsg{
+		providerName: "ollama",
+		seq:          seq,
+		res: provider.PingResult{
+			OK:  false,
+			Err: errors.New("dial tcp: timeout"),
+		},
+	})
+	if m.providerWiz.step != providerStepPingResult {
+		t.Fatalf("offline ping step = %v, want providerStepPingResult", m.providerWiz.step)
+	}
+	m = pressKey(m, tea.KeyPressMsg{Code: 'r', Text: "r"})
+	if m.providerWiz.step != providerStepPinging {
+		t.Fatalf("retry step = %v, want providerStepPinging", m.providerWiz.step)
+	}
+	// Successful ping advances straight into providerStepModel with discovered models.
+	seq = m.providerWiz.pingSeq
+	m = drive(m, providerPingMsg{
+		providerName: "ollama",
+		seq:          seq,
+		res: provider.PingResult{
+			OK:      true,
+			Latency: 12 * time.Millisecond,
+			Models:  []string{"alpha-base", "alpha-pro"},
+		},
+	})
+	if m.providerWiz.step != providerStepModel {
+		t.Fatalf("step = %v, want providerStepModel", m.providerWiz.step)
+	}
+	// Verify [Tab] toggles lockDefaultProv cleanly both ways and stays locked at true.
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyTab})
+	if m.providerWiz.lockDefaultProv {
+		t.Fatal("Tab did not toggle lockDefaultProv off")
+	}
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyTab})
+	if !m.providerWiz.lockDefaultProv {
+		t.Fatal("Tab did not toggle lockDefaultProv back on")
+	}
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyDown})
+	m = pressKey(m, tea.KeyPressMsg{Code: 'd', Mod: tea.ModCtrl})
+	if !m.providerWiz.saveDefaultModel {
+		t.Fatal("Ctrl+D did not enable saveDefaultModel")
+	}
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+
+	if m.overlays.has(overlayProvider) {
+		t.Fatal("provider wizard did not close after model confirmation")
+	}
+	if !m.providerConfigured || !m.providerLocked || m.providerName != "ollama" || m.modelName != "alpha-pro" {
+		t.Fatalf("unexpected provider state after wizard: configured=%v locked=%v prov=%q model=%q",
+			m.providerConfigured, m.providerLocked, m.providerName, m.modelName)
+	}
+	if reg.ActiveName() != "ollama" {
+		t.Fatalf("registry ActiveName = %q, want ollama", reg.ActiveName())
+	}
+
+	savedCfg, err := config.LoadFromPath(cfgPath)
+	if err != nil {
+		t.Fatalf("LoadFromPath(%s): %v", cfgPath, err)
+	}
+	if savedCfg.Provider.Default != "ollama" || !savedCfg.Provider.DefaultLocked {
+		t.Fatalf("saved provider lock mismatch: %+v", savedCfg.Provider)
+	}
+	if savedCfg.Provider.Ollama.DefaultModel != "alpha-pro" {
+		t.Fatalf("saved default model mismatch: Provider.Ollama.DefaultModel=%q, want alpha-pro", savedCfg.Provider.Ollama.DefaultModel)
+	}
+}
+
+func TestOrchestrationSubagentInspectorIsReadOnlyAndAnimates(t *testing.T) {
+	restoreTheme(t)
+	m := drive(newTestModel(nil), tea.WindowSizeMsg{Width: 120, Height: 34})
+	if err := m.ApplyTheme("oled-mono"); err != nil {
+		t.Fatalf("ApplyTheme(oled-mono): %v", err)
+	}
+	m.applyOrchestrationConfig(agent.OrchestrationConfig{
+		Enabled:              true,
+		OrchestratorProvider: "anthropic",
+		OrchestratorModel:    "claude-opus-4",
+		SubagentProvider:     "deepseek",
+		SubagentModel:        "deepseek-chat",
+		MaxConcurrent:        2,
+	})
+	m.streaming = true
+	m = drive(m, agentSubagentMsg{ev: agent.SubagentEvent{
+		ID:       "sub_1_scanner",
+		Role:     "scanner",
+		Provider: "deepseek",
+		Model:    "deepseek-chat",
+		Task:     "inspect internal/tui",
+		Status:   agent.SubagentTool,
+		ToolName: "read_file",
+		ToolArgs: `{"path":"internal/tui/model.go"}`,
+	}})
+	m = drive(m, agentSubagentMsg{ev: agent.SubagentEvent{
+		ID:     "sub_1_scanner",
+		Status: agent.SubagentWorking,
+		Delta:  "Scanning layout files...",
+	}})
+
+	mainView := stripANSI(m.View().Content)
+	if !strings.Contains(mainView, "claude-opus-4") || !strings.Contains(mainView, "scanner") {
+		t.Fatalf("orchestration topology bar missing orchestrator/subagent:\n%s", mainView)
+	}
+	comp := stripANSI(m.renderCompanionStage(m.chatContentWidth()))
+	if !strings.Contains(comp, "orchestrating · 1/1 agents · deepseek") ||
+		(!strings.ContainsRune(comp, '◈') && !strings.ContainsRune(comp, '◇')) {
+		t.Fatalf("conductor mascot did not show orchestration status/signal: %q", comp)
+	}
+
+	// Open Read-Only Subagent Inspector via Ctrl+A.
+	m = pressKey(m, tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
+	if m.inspectedSubagentID != "sub_1_scanner" {
+		t.Fatalf("Ctrl+A inspectedSubagentID = %q, want sub_1_scanner", m.inspectedSubagentID)
+	}
+	inspView := stripANSI(m.View().Content)
+	for _, want := range []string{"Read-Only Subagent View", "scanner", "deepseek-chat", "read_file", "Scanning layout files..."} {
+		if !strings.Contains(inspView, want) {
+			t.Fatalf("inspector view missing %q:\n%s", want, inspView)
+		}
+	}
+
+	// Typing or pressing Enter must NOT send user input while inspecting a subagent.
+	for _, r := range []rune{'h', 'i'} {
+		m = pressKey(m, tea.KeyPressMsg{Code: r, Text: string(r)})
+	}
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	select {
+	case got := <-m.inputCh:
+		t.Fatalf("read-only subagent inspector allowed input submission: %q", got)
+	default:
+	}
+
+	// Esc exits back to main Orchestrator view.
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyEsc})
+	if m.inspectedSubagentID != "" {
+		t.Fatalf("Esc did not exit subagent inspector, still inspecting %q", m.inspectedSubagentID)
 	}
 }

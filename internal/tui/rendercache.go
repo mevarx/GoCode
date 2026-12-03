@@ -92,7 +92,7 @@ func (m *Model) renderMessages() string {
 		if chatW <= 0 {
 			chatW = m.width
 		}
-		banner := renderBanner(m.providerName, m.modelName, m.version, chatW)
+		banner := renderBannerWithProviderState(m.providerName, m.modelName, m.version, chatW, m.providerConfigured)
 		if m.ready && m.viewport.Height() > lipgloss.Height(banner) && chatW > 0 {
 			return lipgloss.Place(chatW, m.viewport.Height(), lipgloss.Center, lipgloss.Center, banner)
 		}

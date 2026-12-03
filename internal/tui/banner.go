@@ -55,8 +55,9 @@ func formatVersionLabel(version string) string {
 	return "v" + version
 }
 
-// renderBanner builds a responsive startup hero scaled to the terminal width.
-func renderBanner(providerName, modelName, version string, termWidth int) string {
+// renderBannerWithProviderState builds the startup hero card, adapting quick-start
+// shortcuts when no provider is configured yet (hiding /model until /provider runs).
+func renderBannerWithProviderState(providerName, modelName, version string, termWidth int, providerConfigured bool) string {
 	if termWidth > 0 && termWidth < 54 {
 		return renderCompactBanner(providerName, modelName, version, termWidth)
 	}
@@ -92,7 +93,7 @@ func renderBanner(providerName, modelName, version string, termWidth int) string
 		titleBlock,
 	)
 
-	grid := renderBannerQuickStart(termWidth == 0 || termWidth >= 68)
+	grid := renderBannerQuickStart(termWidth == 0 || termWidth >= 68, providerConfigured)
 	innerW := max(lipgloss.Width(meta), lipgloss.Width(grid))
 	divider := bannerDividerStyle.Render(strings.Repeat("─", innerW))
 
@@ -127,35 +128,43 @@ func renderSessionChips(providerName, modelName, version string) string {
 	}
 
 	var parts []string
-	for _, s := range []string{
-		chip(chipVersionStyle, formatVersionLabel(version)),
-		chip(chipProviderStyle, providerName),
-		chip(chipModelStyle, modelName),
-	} {
-		if s != "" {
-			parts = append(parts, s)
+	if verChip := chip(chipVersionStyle, formatVersionLabel(version)); verChip != "" {
+		parts = append(parts, verChip)
+	}
+	if providerName == "" {
+		parts = append(parts, chip(chipProviderStyle, "no provider · /provider"))
+	} else {
+		if pChip := chip(chipProviderStyle, providerName); pChip != "" {
+			parts = append(parts, pChip)
+		}
+		if mChip := chip(chipModelStyle, modelName); mChip != "" {
+			parts = append(parts, mChip)
 		}
 	}
 	return strings.Join(parts, " ")
 }
 
-func renderBannerQuickStart(twoCol bool) string {
+func renderBannerQuickStart(twoCol, providerConfigured bool) string {
 	entry := func(key, desc string) string {
 		k := bannerKeyStyle.Render(fmt.Sprintf("%-9s", key))
 		d := bannerDescStyle.Render(fmt.Sprintf("%-16s", desc))
 		return k + " " + d
 	}
+	secondCmd, secondDesc := "/provider", "choose provider"
+	if providerConfigured {
+		secondCmd, secondDesc = "/model", "switch model"
+	}
 	if !twoCol {
 		return strings.Join([]string{
 			entry("@file", "attach context"),
-			entry("/model", "switch model"),
+			entry(secondCmd, secondDesc),
 			entry("/theme", "change theme"),
 			entry("/help", "commands"),
 		}, "\n")
 	}
 	rows := []string{
-		entry("@file", "attach context") + "   " + entry("/model", "switch model"),
-		entry("/theme", "change theme") + "   " + entry("/sessions", "resume session"),
+		entry("@file", "attach context") + "   " + entry(secondCmd, secondDesc),
+		entry("/theme", "change theme") + "   " + entry("/orchestrate", "subagents"),
 		entry("Ctrl+K", "command palette") + "   " + entry("/help", "all commands"),
 	}
 	return strings.Join(rows, "\n")

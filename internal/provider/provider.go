@@ -3,6 +3,8 @@ package provider
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"time"
 )
 
 type Message struct {
@@ -82,4 +84,48 @@ type Provider interface {
 	Name() string
 	Models(ctx context.Context) ([]string, error)
 	Stream(ctx context.Context, model string, history []Message, tools []ToolSpec) (<-chan StreamChunk, error)
+}
+
+// ProviderMeta exposes local configuration metadata synchronously with zero network I/O.
+type ProviderMeta interface {
+	DefaultModel() string
+	IsConfigured() bool
+	StatusDetail() string
+}
+
+// PingResult summarizes a live connectivity and model-discovery probe.
+type PingResult struct {
+	OK      bool
+	Latency time.Duration
+	Models  []string
+	Err     error
+}
+
+// PingProvider checks whether p is configured and reachable via a bounded 5s
+// live model-list request, returning measured latency and discovered models.
+func PingProvider(ctx context.Context, p Provider) PingResult {
+	if p == nil {
+		return PingResult{Err: fmt.Errorf("no provider selected")}
+	}
+	if meta, ok := p.(ProviderMeta); ok && !meta.IsConfigured() {
+		return PingResult{
+			Err: fmt.Errorf("provider %q is not configured (%s)", p.Name(), meta.StatusDetail()),
+		}
+	}
+	pctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	start := time.Now()
+	models, err := p.Models(pctx)
+	elapsed := time.Since(start)
+	if err != nil {
+		return PingResult{
+			Latency: elapsed,
+			Err:     err,
+		}
+	}
+	return PingResult{
+		OK:      true,
+		Latency: elapsed,
+		Models:  models,
+	}
 }

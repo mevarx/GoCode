@@ -217,10 +217,19 @@ func (m *Model) sidebarLines(innerWidth int) []string {
 	sections := []string{
 		"",
 		sidebarSectionHeader("model", innerWidth),
-		sidebarAccentStyle.Render("◆ ") + sidebarValueStyle.Render(m.modelName),
-		sidebarMutedStyle.Render("  via " + m.providerName),
-		sidebarMutedStyle.Render("⌂ " + filepath.Base(m.workspaceRoot)),
 	}
+	if m.providerName == "" {
+		sections = append(sections,
+			sidebarMutedStyle.Render("◆ no provider selected"),
+			sidebarMutedStyle.Render("  run /provider to setup"),
+		)
+	} else {
+		sections = append(sections,
+			sidebarAccentStyle.Render("◆ ")+sidebarValueStyle.Render(m.modelName),
+			sidebarMutedStyle.Render("  via "+m.providerName),
+		)
+	}
+	sections = append(sections, sidebarMutedStyle.Render("⌂ "+filepath.Base(m.workspaceRoot)))
 
 	// telemetry: live ASCII signal waveform, token throughput (tok/s), turn timer, and session uptime.
 	sections = append(sections, "", sidebarSectionHeader("telemetry", innerWidth))
@@ -331,6 +340,45 @@ func (m *Model) sidebarLines(innerWidth int) []string {
 				}
 				sections = append(sections, row)
 			}
+		}
+	}
+
+	if m.orch.cfg.Enabled || len(m.orch.order) > 0 {
+		sections = append(sections, "", sidebarSectionHeader("orchestration", innerWidth))
+		orchProv := m.orch.cfg.OrchestratorProvider
+		if orchProv == "" {
+			orchProv = m.providerName
+		}
+		sections = append(sections, sidebarAccentStyle.Render("◈ ")+sidebarValueStyle.Render(orchProv))
+		frame := 0
+		if m.decorativeMotion() {
+			frame = int(clockFrame(now))
+		}
+		spinners := []string{"◐", "◓", "◑", "◒"}
+		shown := min(4, len(m.orch.order))
+		for i := 0; i < shown; i++ {
+			id := m.orch.order[i]
+			sv := m.orch.byID[id]
+			if sv == nil {
+				continue
+			}
+			glyph := "✓"
+			if sv.status == "error" {
+				glyph = "✗"
+			} else if sv.isLive() {
+				glyph = spinners[(frame/2)%len(spinners)]
+			}
+			mark := " "
+			if id == m.inspectedSubagentID {
+				mark = "▸"
+			}
+			sections = append(sections, sidebarMutedStyle.Render(fmt.Sprintf("%s%s %s (%s)", mark, glyph, sv.role, sv.provider)))
+		}
+		if len(m.orch.order) > shown {
+			sections = append(sections, sidebarMutedStyle.Render(fmt.Sprintf("  +%d more subagents", len(m.orch.order)-shown)))
+		}
+		if len(m.orch.order) > 0 {
+			sections = append(sections, sidebarMutedStyle.Render("Ctrl+A inspect read-only"))
 		}
 	}
 

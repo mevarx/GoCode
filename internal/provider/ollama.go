@@ -31,8 +31,9 @@ const ollamaRequestTimeout = 10 * time.Minute
 const ollamaStreamBuffer = 8 * 1024 * 1024
 
 type OllamaProvider struct {
-	base   *url.URL
-	client *http.Client
+	base         *url.URL
+	client       *http.Client
+	defaultModel string
 }
 
 // newOllamaHTTPClient builds the HTTP client used for Ollama traffic. It never
@@ -123,6 +124,30 @@ func NewOllamaProvider(host string) (*OllamaProvider, error) {
 
 func (o *OllamaProvider) Name() string {
 	return "ollama"
+}
+
+// WithDefaultModel configures the fallback default model for Ollama.
+func (o *OllamaProvider) WithDefaultModel(model string) *OllamaProvider {
+	o.defaultModel = strings.TrimSpace(model)
+	return o
+}
+
+func (o *OllamaProvider) DefaultModel() string {
+	if o.defaultModel != "" {
+		return o.defaultModel
+	}
+	return "codellama"
+}
+
+func (o *OllamaProvider) IsConfigured() bool {
+	return true
+}
+
+func (o *OllamaProvider) StatusDetail() string {
+	if o.base != nil && o.base.Host != "" {
+		return "local · " + o.base.Host
+	}
+	return "local"
 }
 
 // ollamaUseAuth mirrors the upstream OLLAMA_AUTH switch: unset/empty is false,

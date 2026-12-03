@@ -28,12 +28,14 @@ type ThemeSettings struct {
 	ConfigPath string
 }
 
-// SidebarInfo feeds the sidebar's session/MCP sections. The plan section is
-// read live from the PlanStore instead, so it never goes stale mid-turn.
+// SidebarInfo feeds the sidebar's session/MCP sections and startup provider state.
+// The plan section is read live from the PlanStore instead, so it never goes stale mid-turn.
 type SidebarInfo struct {
-	SessionID    string
-	SessionTitle string
-	MCPServers   []string
+	SessionID          string
+	SessionTitle       string
+	MCPServers         []string
+	ProviderConfigured bool
+	ProviderLocked     bool
 }
 
 // Run starts the Bubble Tea interface; agent behaviour lives in agent.AgentLoop.
@@ -116,8 +118,8 @@ func Run(
 	gate := &turnEndGate{}
 	go pumpBusEvents(tuiCtx, busEvents, busUnsub, outputCh, gate)
 
-	pickerItems := collectPickerItems(ctx, registry)
-	if len(pickerItems) == 0 {
+	var pickerItems []list.Item
+	if sidebar.ProviderConfigured && registry.ActiveName() != "" && session.Model() != "" {
 		pickerItems = append(pickerItems, ModelItem{
 			Provider: registry.ActiveName(),
 			Model:    session.Model(),
@@ -134,6 +136,8 @@ func Run(
 	m.transparent = theme.Transparent
 	m.configPath = theme.ConfigPath
 	m.sidebar = sidebar
+	m.providerConfigured = sidebar.ProviderConfigured
+	m.providerLocked = sidebar.ProviderLocked
 	m.planStore = plan
 	// Per-workspace prompt history persists across restarts.
 	m.enablePersistentHistory()
@@ -249,6 +253,12 @@ func toTeaMsg(ev agent.LoopEvent) tea.Msg {
 		return agentToolMsg{name: "GoCode", result: ev.Text, steeringApplied: ev.Text == agent.SteeringNotice}
 	case agent.EventExit:
 		return agentExitMsg{notice: ev.Text}
+	case agent.EventSubagentUpdate:
+		if ev.Subagent != nil {
+			cp := *ev.Subagent
+			return agentSubagentMsg{ev: cp}
+		}
+		return nil
 	default:
 		return nil
 	}

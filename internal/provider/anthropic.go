@@ -42,6 +42,27 @@ func (p *AnthropicProvider) Name() string {
 	return p.name
 }
 
+func (p *AnthropicProvider) DefaultModel() string {
+	if m := strings.TrimSpace(p.cfg.DefaultModel); m != "" {
+		return m
+	}
+	return "claude-sonnet-4-20250514"
+}
+
+func (p *AnthropicProvider) IsConfigured() bool {
+	return p.getAPIKey() != ""
+}
+
+func (p *AnthropicProvider) StatusDetail() string {
+	if p.getAPIKey() != "" {
+		return "API key set"
+	}
+	if p.cfg.APIKeyEnv != "" {
+		return "set " + p.cfg.APIKeyEnv
+	}
+	return "missing API key"
+}
+
 func (p *AnthropicProvider) getAPIKey() string {
 	if p.cfg.APIKey != "" {
 		return p.cfg.APIKey

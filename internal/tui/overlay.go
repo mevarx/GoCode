@@ -28,6 +28,8 @@ const (
 	overlayTheme
 	overlayThemeEditor
 	overlayShortcuts
+	overlayProvider
+	overlayOrchestrate
 )
 
 // overlayTitle names a surface for tests and diagnostics.
@@ -49,6 +51,10 @@ func (k overlayKind) String() string {
 		return "theme-editor"
 	case overlayShortcuts:
 		return "shortcuts"
+	case overlayProvider:
+		return "provider"
+	case overlayOrchestrate:
+		return "orchestrate"
 	}
 	return "unknown"
 }
@@ -501,6 +507,41 @@ func (m *Model) runPaletteSelection() (Model, tea.Cmd) {
 		return *m, nil
 	}
 	m.closeCommandPalette()
+
+	// /provider opens the guided provider switcher wizard.
+	if item.Name == "/provider" {
+		m.clearCompletion()
+		m.openProviderPicker()
+		return *m, nil
+	}
+
+	// /orchestrate opens the multi-provider orchestration setup modal.
+	if item.Name == "/orchestrate" {
+		m.clearCompletion()
+		m.openOrchestrateDialog()
+		return *m, nil
+	}
+
+	// /theme opens the theme picker modal instead of falling through as a prompt.
+	if item.Name == "/theme" {
+		m.clearCompletion()
+		m.openThemePicker()
+		return *m, nil
+	}
+
+	// /clear resets both TUI transcript and engine session history silently.
+	if item.Name == "/clear" {
+		m.clearCompletion()
+		m.clearScreen()
+		m.lastTurn = agent.TurnMetrics{}
+		m.lastTurnTokPerSec = 0
+		m.pendingClearScreen = true
+		m.suppressNextDoneMascot = true
+		if inputCh := m.inputCh; inputCh != nil {
+			go func() { inputCh <- "/clear" }()
+		}
+		return *m, tea.Batch(m.showToast(toastSuccess, "Cleared screen & session history"), m.refreshSystemStatusCmd())
+	}
 
 	// /sessions takes an optional id, but staging the prompt would only ask the
 	// user to re-submit what the picker already offers.

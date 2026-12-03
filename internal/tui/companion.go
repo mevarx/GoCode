@@ -121,6 +121,49 @@ func (m *Model) renderCompanionStage(width int) string {
 	var spriteGrid []string
 	var row0Right, statusText string
 
+	if m.orch.cfg.Enabled && (m.streaming || m.orch.activeCount() > 0) && m.mascot.state != mascotSuccess && m.mascot.state != mascotError {
+		conductorFrames := [][]string{
+			{
+				"..P....P..",
+				"..PPPPPP..",
+				"..P.PP.P..",
+				"SSPPPPPPP.",
+			},
+			{
+				"..P....P..",
+				"..PPPPPP..",
+				".SP.PP.P..",
+				"S.PPPPPP.P",
+			},
+		}
+		idx := (frame / 2) % len(conductorFrames)
+		spriteGrid = conductorFrames[idx]
+
+		waves := []string{
+			" · ▸  ◇ ◈ ◇",
+			" ·  ▸ ◈ ◇ ◈",
+			" ✦ ◀  ◇ ◈ ◇",
+			" · ▸  ◈ ✦ ◇",
+		}
+		row0Right = silver.Render(waves[(frame/2)%len(waves)])
+
+		subProv := m.orch.cfg.SubagentProvider
+		if subProv == "" {
+			subProv = m.providerName
+		}
+		label := fmt.Sprintf("orchestrating · %d/%d agents · %s",
+			m.orch.activeCount(), max(1, m.orch.totalCount()), subProv)
+		statusText = accent.Render(truncateToWidth(label, max(12, width-14)))
+
+		spriteLines := strings.Split(renderHalfBlockSprite(spriteGrid, pal), "\n")
+		for len(spriteLines) < 2 {
+			spriteLines = append(spriteLines, "")
+		}
+		row0 := alignLeftRight(" "+spriteLines[0]+row0Right, "", width)
+		row1 := alignLeftRight(" "+spriteLines[1], statusText, width)
+		return row0 + "\n" + row1
+	}
+
 	switch m.mascot.state {
 	case mascotThinking:
 		thinkFrames := [][]string{
@@ -155,13 +198,13 @@ func (m *Model) renderCompanionStage(width int) string {
 				{
 					"..P....P..",
 					"..PPPPPP..",
-					"..PGPPGP..",
+					"..P.PP.P..",
 					"SSPPPPPPP.",
 				},
 				{
 					"..P....P..",
 					"..PPPPPP..",
-					".SPGPPGP..",
+					".SP.PP.P..",
 					"S.PPPPPP.P",
 				},
 			}
@@ -205,26 +248,48 @@ func (m *Model) renderCompanionStage(width int) string {
 		}
 
 	case mascotSuccess:
-		spriteGrid = []string{
-			"..P....P..",
-			"..PPPPPP..",
-			"..PPPPPP..",
-			".SPPPPPP.P",
+		doneFrames := [][]string{
+			{
+				"..P....P..",
+				"..PPPPPP..",
+				"..P.PP.P..",
+				".SPPPPPP.P",
+			},
+			{
+				"..P....P..",
+				"..PPPPPP..",
+				".SP.PP.P..",
+				"SSPPPPPPP.",
+			},
 		}
-		row0Right = success.Render(" ✦")
+		idx := (frame / 6) % len(doneFrames)
+		spriteGrid = doneFrames[idx]
+		sparkles := []string{" ✦", " ✧"}
+		row0Right = success.Render(sparkles[idx])
 		statusText = success.Render("done")
 		if m.lastTurn.Elapsed > 0 {
 			statusText += subtle.Render(" · " + formatTurnElapsed(m.lastTurn.Elapsed))
 		}
 
 	case mascotError:
-		spriteGrid = []string{
-			"..P....P..",
-			"..PPPPPP..",
-			"..PRPPPR..",
-			".SPPPPPP.P",
+		errFrames := [][]string{
+			{
+				"..P....P..",
+				"..PPPPPP..",
+				"..P.PP.P..",
+				".SPPPPPP.P",
+			},
+			{
+				"..P....P..",
+				"..PPPPPP..",
+				".SP.PP.P..",
+				"S.PPPPPP.P",
+			},
 		}
-		row0Right = danger.Render(" !")
+		idx := (frame / 4) % len(errFrames)
+		spriteGrid = errFrames[idx]
+		alerts := []string{" !", " ·"}
+		row0Right = danger.Render(alerts[idx])
 		statusText = danger.Render("stumbled")
 
 	default:

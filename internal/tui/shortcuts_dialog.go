@@ -19,7 +19,8 @@ var shortcutSections = []shortcutSection{
 		items: [][2]string{
 			{"Ctrl+/  or  F1", "Toggle this keyboard shortcuts modal"},
 			{"Ctrl+P  or  Ctrl+K", "Open command palette"},
-			{"Ctrl+L", "Switch provider & model"},
+			{"Ctrl+L", "Switch model (available once provider configured)"},
+			{"Ctrl+A", "Cycle Orchestrator / Read-Only Subagent Inspector"},
 			{"Ctrl+T", "Switch or customize theme"},
 			{"PgUp / PgDn", "Scroll transcript"},
 			{"Ctrl+End", "Jump to bottom & re-arm follow"},
@@ -51,6 +52,8 @@ var shortcutSections = []shortcutSection{
 	{
 		title: "Sessions & Slash Commands",
 		items: [][2]string{
+			{"/provider  /model", "Guided provider setup + ping test, then pick model"},
+			{"/orchestrate", "Configure multi-provider Orchestrator & Subagents"},
 			{"/sessions", "Resume, rename (Ctrl+R), or delete (Ctrl+X) session"},
 			{"/clear  /cls", "Clear current chat messages cleanly"},
 			{"/reset", "Clear chat and archive session history"},

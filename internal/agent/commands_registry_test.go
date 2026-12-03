@@ -30,7 +30,7 @@ func TestCommandRegistryShape(t *testing.T) {
 	specs := Commands()
 	want := []string{
 		"/help", "/clear", "/compact", "/stats", "/new", "/sessions",
-		"/resume", "/commit", "/providers", "/provider", "/model",
+		"/resume", "/commit", "/providers", "/provider", "/orchestrate", "/model",
 		"/exit",
 	}
 	if len(specs) != len(want) {
@@ -182,11 +182,11 @@ func TestCommandDispatchEquivalence(t *testing.T) {
 		},
 		{
 			name: "provider no arg", input: "/provider", handled: true,
-			outputHas: []string{"Active Provider: provA", "use '/provider <name>' to switch"},
+			outputHas: []string{"Active Provider: provA", "switch"},
 		},
 		{
 			name: "provider switch", input: "/provider provB", handled: true,
-			outputHas: []string{"Switched provider to provB."},
+			outputHas: []string{"Switched provider to provB"},
 			check: func(t *testing.T, ctx CommandContext) {
 				if got := ctx.Registry.ActiveName(); got != "provB" {
 					t.Errorf("active provider = %q, want provB", got)

@@ -21,23 +21,8 @@ type helpPopup struct {
 
 func (m *Model) openHelpPopup() {
 	m.closeFileCompletion()
-	items := append(agent.Commands(),
-		agent.CommandSpec{
-			Name:        "/cls",
-			Description: "Clear TUI screen only (keep session history)",
-			Usage:       "/cls",
-		},
-		agent.CommandSpec{
-			Name:        "/reset",
-			Description: "Reset session history only (keep TUI screen)",
-			Usage:       "/reset",
-		},
-		agent.CommandSpec{
-			Name:        "/theme",
-			Description: "Open theme picker or switch theme",
-			Usage:       "/theme [name]",
-		},
-	)
+	m.closeSlashCompletion()
+	items := m.visibleCommandCatalog()
 	m.helpPopup = helpPopup{
 		open:  true,
 		items: items,

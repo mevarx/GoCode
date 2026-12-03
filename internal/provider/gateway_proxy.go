@@ -49,6 +49,27 @@ func (p *GatewayProxyProvider) Name() string {
 	return p.name
 }
 
+func (p *GatewayProxyProvider) DefaultModel() string {
+	return strings.TrimSpace(p.cfg.DefaultModel)
+}
+
+func (p *GatewayProxyProvider) IsConfigured() bool {
+	return p.getAPIKey() != "" || p.name == "omniroute"
+}
+
+func (p *GatewayProxyProvider) StatusDetail() string {
+	if p.getAPIKey() != "" {
+		return "API key set"
+	}
+	if p.name == "omniroute" {
+		return "local gateway"
+	}
+	if p.cfg.APIKeyEnv != "" {
+		return "set " + p.cfg.APIKeyEnv
+	}
+	return "missing API key"
+}
+
 // WithStreamUsage turns on stream_options.include_usage for this provider.
 // Parsing usage needs no switch; only the request opt-in does.
 func (p *GatewayProxyProvider) WithStreamUsage(enabled bool) *GatewayProxyProvider {
