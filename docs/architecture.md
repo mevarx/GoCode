@@ -384,6 +384,36 @@ prompt. Subagent tool calls, text deltas, token counts, and completion summaries
 stream over `EventSubagentUpdate` to the TUI's `orchestration.go` topology bar,
 sidebar tree, Conductor Pixel Cat companion, and `Ctrl+A` read-only inspector.
 
+For typed handoffs, add a `result_schema` JSON Schema object to a
+`delegate_subagent` request or to any task in `delegate_parallel`. The worker
+returns one JSON value as its final response. Perrin validates it locally and
+puts the parsed, publishable value in the worker's `result` field. The JSON
+Schema dialect defaults to Draft 2020-12. References to definitions within the
+schema are supported without fetching external files or URLs.
+
+```json
+{
+  "role": "reviewer",
+  "task": "Count the failing checks in the report.",
+  "result_schema": {
+    "type": "object",
+    "properties": { "failed": { "type": "integer", "minimum": 0 } },
+    "required": ["failed"],
+    "additionalProperties": false
+  }
+}
+```
+
+A worker with a malformed schema fails before provider execution. A malformed
+or nonconforming final response has a `result_error` with a code and message.
+A schema mismatch includes the instance JSON Pointer and keyword when
+available. Structured workers publish their terminal result after validation.
+Worker tool activity remains visible while they run. The schema limit is
+16 KiB and the result limit is 96 KiB. A failure to validate the report leaves
+any isolated patch available for review. Persistent sessions keep the schema
+for `/worker resume` and the result for `/worker show`. Workers without a schema
+continue to return text.
+
 ### Pubsub event bus
 
 `internal/pubsub/broker.go` implements a generic `Broker[T]` with three delivery

@@ -146,8 +146,13 @@ func TestWorkerLifecycleSurvivesProcessExit(t *testing.T) {
 	}
 }
 
+const lifecycleResultSchema = `{"type":"object","properties":{"updated":{"const":true}},"required":["updated"]}`
+
 func testResumeWorkerFromFreshSnapshot(t *testing.T, store *session.SessionStore, reopen func() *AgentLoop, prior savedWorker) {
 	t.Helper()
+	if len(prior.ResultSchema) == 0 {
+		t.Fatal("interrupted worker lost its result schema")
+	}
 	engine := reopen()
 	root := engine.WorkspaceRoot
 	registry := provider.NewRegistry()
@@ -161,12 +166,15 @@ func testResumeWorkerFromFreshSnapshot(t *testing.T, store *session.SessionStore
 				if len(history) == 0 || history[len(history)-1].Content != prior.Result.Task {
 					return []provider.StreamChunk{{Err: errors.New("resume changed the saved task")}}
 				}
+				if !strings.Contains(history[0].Content, "<result_schema>") {
+					return []provider.StreamChunk{{Err: errors.New("resume lost the result schema prompt")}}
+				}
 				return []provider.StreamChunk{{ToolCalls: []provider.ToolCall{{
 					ID: "resumed-edit", Name: "file_patch",
 					Args: json.RawMessage(`{"path":"fixture.txt","find":"latest","replace":"resumed"}`),
 				}}}}
 			}
-			return []provider.StreamChunk{{Delta: "Ready for review after resuming."}, {Done: true}}
+			return []provider.StreamChunk{{Delta: `{"updated":true}`}, {Done: true}}
 		},
 	})
 	engine.Registry = registry
@@ -189,8 +197,14 @@ func testResumeWorkerFromFreshSnapshot(t *testing.T, store *session.SessionStore
 	if res.IsError || json.Unmarshal(res.Data, &attempt) != nil ||
 		attempt.ID != prior.Result.ID || attempt.AttemptID == "" || attempt.AttemptID == prior.Result.AttemptID ||
 		attempt.RunID == prior.Result.RunID || attempt.Phase != workerAwaitingReview || attempt.PatchID == "" ||
-		attempt.InputRevision == "" || attempt.InputRevision == prior.Result.InputRevision {
+		attempt.InputRevision == "" || attempt.InputRevision == prior.Result.InputRevision ||
+		string(attempt.ResultJSON) != `{"updated":true}` {
 		t.Fatalf("invalid resumed attempt: %+v (%+v)", res, attempt)
+	}
+	inspected := workerReviewResult(t, reopen(), "/worker show "+attempt.ID)
+	var stored WorkerResult
+	if inspected.IsError || json.Unmarshal(inspected.Data, &stored) != nil || string(stored.ResultJSON) != string(attempt.ResultJSON) {
+		t.Fatalf("structured result was lost on reopen: %+v", inspected)
 	}
 	workerTestRead(t, prior.Checkout, "fixture.txt", "after\n")
 	workerTestRead(t, root, "fixture.txt", "latest\n")
@@ -264,10 +278,16 @@ func crashWorkerLifecycleFixture(t *testing.T, stage string) {
 			os.Exit(42)
 		}
 	}
-	engine.runWorkers(t.Context(), []subagentRequest{
+	tasks := []subagentRequest{
 		{Role: "same-name", Task: "edit the fixture", Mode: "full", Provider: "fixture"},
 		{Role: "same-name", Task: "edit the fixture independently", Mode: "full", Provider: "fixture"},
-	})
+	}
+	if stage == "write" {
+		for i := range tasks {
+			tasks[i].ResultSchema = json.RawMessage(lifecycleResultSchema)
+		}
+	}
+	engine.runWorkers(t.Context(), tasks)
 }
 
 func TestWorkerLifecycleReadsLegacyRows(t *testing.T) {

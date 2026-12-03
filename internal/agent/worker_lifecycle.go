@@ -25,12 +25,13 @@ const (
 )
 
 type savedWorker struct {
-	Result      WorkerResult
-	Patch       *workerPatch
-	Checkout    string `json:",omitempty"`
-	Rejected    bool   `json:",omitempty"`
-	status      string
-	resumedFrom *workerAttemptReference
+	ResultSchema json.RawMessage `json:",omitempty"`
+	Result       WorkerResult
+	Patch        *workerPatch
+	Checkout     string `json:",omitempty"`
+	Rejected     bool   `json:",omitempty"`
+	status       string
+	resumedFrom  *workerAttemptReference
 }
 
 type workerTransition struct {
@@ -72,6 +73,10 @@ func (a *AgentLoop) transitionWorker(worker savedWorker, phase workerPhase, expe
 	worker.Result.Phase = phase
 	worker.status = string(phase)
 	result := worker.Result
+	if result.resultContract != nil {
+		worker.ResultSchema = result.resultContract.raw
+		worker.Result.resultContract = nil
+	}
 	event := workerTransition{
 		WorkerID: result.ID, AttemptID: result.AttemptID, RunID: result.RunID,
 		InputRevision: result.InputRevision, ResumedFrom: worker.resumedFrom, Phase: phase, At: time.Now().UTC(),

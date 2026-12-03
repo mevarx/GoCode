@@ -22,6 +22,7 @@ Pin the checkout containing the fixtures to reproduce their inputs. Each fixture
 | Interrupted mutation | `internal/agent:TestRunJournalReopensAfterProcessExit` | Reopen the journal after process exit and check disk contents and retry eligibility. |
 | Partial multi-file write | `internal/agent:TestWorkerPatchRollsBackAfterWriteFailure` | Inject a failure on the second file and check that both files have their original bytes. |
 | Individually passing changes that fail together | `internal/agent:TestIsolatedWorkersUseDirtyBaselineAndCombinedVerification` | Each worker verifies in isolation. The combined result fails compilation and reports the source location. The parent index is preserved. |
+| Structured worker results | `internal/agent:TestWorkerResultContractValidation`, `TestWorkerInvalidStructuredResultPreservesPatch`, `cmd/perrin:TestHeadlessWorkerStructuredResults` | Verify parsed results, typed failures, ordered outcomes in a mixed batch, and patch review after a failed report. |
 | Live worker controls | `cmd/perrin:TestHeadlessLiveWorkerControls` | Steer one live worker, reject a stale attempt ID, and cancel a sibling after an isolated write. Check the parent turn, preserved patch, and durable control records. |
 | Review and approval from a client | `cmd/perrin:TestHeadlessWorkerPatchReviewAndApply` | The client receives a diff, a denied approval preserves the file, and an allowed approval writes the expected bytes. |
 

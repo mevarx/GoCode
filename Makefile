@@ -21,8 +21,8 @@ lint:
 eval:
 	go test ./internal/eval -count=1
 	go test ./internal/tools -run '^(TestUniquePatchTargets|TestUniquePatchRetryAndFreshPreview)$$' -count=1
-	go test ./internal/agent -run '^(TestWorkerLifecycleSurvivesProcessExit|TestWorkerLifecycleReadsLegacyRows|TestWorkerPatchesDisjointEditsInSameFile|TestWorkerApprovalRejectsChangesAfterEffectivePreview|TestWorkerPatchConflictRemainsReviewable|TestWorkerApplyRecoversPartialEffectivePatch|TestRunJournalReopensAfterProcessExit|TestIsolatedWorkersUseDirtyBaselineAndCombinedVerification|TestWorkerPatchRollsBackAfterWriteFailure)$$' -count=1
-	go test ./cmd/perrin -run '^(TestHeadlessWorkerPatchReviewAndApply|TestHeadlessLiveWorkerControls)$$' -count=1
+	go test ./internal/agent -run '^(TestWorkerResultContractValidation|TestWorkerResultSchemaReferencesAreOffline|TestWorkerResultSchemaPreservesTranscriptRedaction|TestWorkerInvalidStructuredResultPreservesPatch|TestWorkerLifecycleSurvivesProcessExit|TestWorkerLifecycleReadsLegacyRows|TestWorkerPatchesDisjointEditsInSameFile|TestWorkerApprovalRejectsChangesAfterEffectivePreview|TestWorkerPatchConflictRemainsReviewable|TestWorkerApplyRecoversPartialEffectivePatch|TestRunJournalReopensAfterProcessExit|TestIsolatedWorkersUseDirtyBaselineAndCombinedVerification|TestWorkerPatchRollsBackAfterWriteFailure)$$' -count=1
+	go test ./cmd/perrin -run '^(TestHeadlessWorkerStructuredResults|TestHeadlessWorkerPatchReviewAndApply|TestHeadlessLiveWorkerControls)$$' -count=1
 
 install:
 	go install $(PKG)

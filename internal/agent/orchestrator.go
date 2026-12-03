@@ -31,34 +31,48 @@ type OrchestrationConfig struct {
 // WorkerResult is the terminal handoff. Live text and tool events continue
 // to be delivered independently to the inspectors.
 type WorkerResult struct {
-	ID            string                 `json:"id"`
-	RunID         string                 `json:"run_id"`
-	AttemptID     string                 `json:"attempt_id,omitempty"`
-	SessionID     string                 `json:"session_id,omitempty"`
-	Mode          string                 `json:"mode,omitempty"`
-	InputRevision string                 `json:"input_revision,omitempty"`
-	Phase         workerPhase            `json:"phase,omitempty"`
-	Role          string                 `json:"role"`
-	Task          string                 `json:"task"`
-	Provider      string                 `json:"provider"`
-	Model         string                 `json:"model"`
-	Status        SubagentStatus         `json:"status"`
-	Final         string                 `json:"final,omitempty"`
-	Failure       string                 `json:"failure,omitempty"`
-	PatchID       string                 `json:"patch_id,omitempty"`
-	ChangedPaths  []string               `json:"changed_paths,omitempty"`
-	Verification  []VerificationEvidence `json:"verification,omitempty"`
+	ID             string                 `json:"id"`
+	RunID          string                 `json:"run_id"`
+	AttemptID      string                 `json:"attempt_id,omitempty"`
+	SessionID      string                 `json:"session_id,omitempty"`
+	Mode           string                 `json:"mode,omitempty"`
+	InputRevision  string                 `json:"input_revision,omitempty"`
+	Phase          workerPhase            `json:"phase,omitempty"`
+	Role           string                 `json:"role"`
+	Task           string                 `json:"task"`
+	Provider       string                 `json:"provider"`
+	Model          string                 `json:"model"`
+	Status         SubagentStatus         `json:"status"`
+	Final          string                 `json:"final,omitempty"`
+	ResultJSON     json.RawMessage        `json:"result,omitempty"`
+	ResultError    *WorkerResultError     `json:"result_error,omitempty"`
+	Failure        string                 `json:"failure,omitempty"`
+	PatchID        string                 `json:"patch_id,omitempty"`
+	ChangedPaths   []string               `json:"changed_paths,omitempty"`
+	Verification   []VerificationEvidence `json:"verification,omitempty"`
+	resultContract *workerResultContract
+}
+
+func (r WorkerResult) finalText() string {
+	if len(r.ResultJSON) > 0 {
+		return string(r.ResultJSON)
+	}
+	return r.Final
 }
 
 func compactWorkerSummary(results []WorkerResult) string {
 	var summary strings.Builder
 	for _, result := range results {
 		fmt.Fprintf(&summary, "[%s %s %s/%s] %s", result.Role, result.ID, result.Provider, result.Model, result.Status)
-		if result.Final != "" {
-			fmt.Fprintf(&summary, "\n%s", boundedWorkerText(result.Final, 3000))
+		if final := result.finalText(); final != "" {
+			fmt.Fprintf(&summary, "\n%s", boundedWorkerText(final, 3000))
 		}
 		if result.Failure != "" {
-			fmt.Fprintf(&summary, "\n%s", boundedWorkerText(result.Failure, 1000))
+			summary.WriteByte('\n')
+			if result.ResultError != nil {
+				fmt.Fprintf(&summary, "[%s] ", result.ResultError.Code)
+			}
+			summary.WriteString(boundedWorkerText(result.Failure, 1000))
 		}
 		if result.PatchID != "" {
 			fmt.Fprintf(&summary, "\nPatch %s (%d files): %s", result.PatchID, len(result.ChangedPaths), boundedWorkerText(strings.Join(result.ChangedPaths, ", "), 1200))
@@ -129,11 +143,12 @@ func (a *AgentLoop) SetOrchestration(cfg OrchestrationConfig) {
 }
 
 type subagentRequest struct {
-	Role     string `json:"role"`
-	Task     string `json:"task"`
-	Mode     string `json:"mode,omitempty"`
-	Provider string `json:"provider,omitempty"`
-	Model    string `json:"model,omitempty"`
+	Role         string          `json:"role"`
+	Task         string          `json:"task"`
+	Mode         string          `json:"mode,omitempty"`
+	Provider     string          `json:"provider,omitempty"`
+	Model        string          `json:"model,omitempty"`
+	ResultSchema json.RawMessage `json:"result_schema,omitempty"`
 }
 
 // DelegateSubagentTool delegates a single scoped task to a worker subagent.
@@ -152,7 +167,8 @@ func (t *DelegateSubagentTool) Spec() tools.ToolSpec {
 				"task": {"type": "string", "description": "Detailed task instructions and expected output"},
 				"mode": {"type": "string", "enum": ["read_only", "full"], "description": "read_only restricts to inspection/search tools; full includes edit/shell tools"},
 				"provider": {"type": "string", "description": "Optional provider override for this subagent"},
-				"model": {"type": "string", "description": "Optional model override for this subagent"}
+				"model": {"type": "string", "description": "Optional model override for this subagent"},
+				"result_schema": {"type": "object", "description": "Optional JSON Schema for the worker final response. Perrin returns the parsed result or a validation error."}
 			},
 			"required": ["role", "task"]
 		}`),
@@ -194,7 +210,8 @@ func (t *DelegateParallelTool) Spec() tools.ToolSpec {
 							"task": {"type": "string"},
 							"mode": {"type": "string", "enum": ["read_only", "full"]},
 							"provider": {"type": "string"},
-							"model": {"type": "string"}
+							"model": {"type": "string"},
+							"result_schema": {"type": "object", "description": "Optional JSON Schema for this worker final response."}
 						},
 						"required": ["role", "task"]
 					}
@@ -254,16 +271,24 @@ func (a *AgentLoop) runWorkers(ctx context.Context, tasks []subagentRequest) []W
 		if strings.EqualFold(strings.TrimSpace(req.Mode), "full") {
 			mode = "full"
 		}
+		contract, schemaErr := compileWorkerResultSchema(req.ResultSchema)
 		p, providerName, model, targetErr := a.resolveSubagentTarget(req)
 		result := WorkerResult{
 			ID: session.GenerateID(), AttemptID: session.GenerateID(), RunID: runID,
 			Role: role, Task: strings.TrimSpace(req.Task), Mode: mode,
-			Provider: providerName, Model: model, Status: SubagentQueued,
+			Provider: providerName, Model: model, Status: SubagentQueued, resultContract: contract,
 		}
 		if a.Session != nil {
 			result.SessionID = a.Session.ID()
 		}
 		result, live := a.queueWorkerAttempt(ctx, savedWorker{Result: result}, "")
+		if live != nil && schemaErr != nil {
+			a.retireLiveWorker(live)
+			live.cancel()
+			result.Status, result.Failure, result.ResultError = SubagentError, schemaErr.Message, schemaErr
+			result, _ = a.finishWorker(result, nil, 0, 0)
+			live = nil
+		}
 		needsBaseline = needsBaseline || result.Phase == workerQueued && mode == "full"
 		targets[i] = target{provider: p, err: targetErr, live: live}
 		results[i] = result
@@ -381,7 +406,7 @@ func (a *AgentLoop) emitWorker(result WorkerResult, event SubagentEvent) {
 }
 
 func (a *AgentLoop) finishWorker(result WorkerResult, patch *workerPatch, elapsed time.Duration, tokens int) (WorkerResult, bool) {
-	result.Final = boundedWorkerText(result.Final, 96<<10)
+	result.Final = boundedWorkerText(result.Final, maxWorkerFinalBytes)
 	result.Failure = boundedWorkerText(result.Failure, 2000)
 	if patch != nil {
 		result.PatchID = patch.ID
@@ -390,6 +415,7 @@ func (a *AgentLoop) finishWorker(result WorkerResult, patch *workerPatch, elapse
 		}
 	}
 	err := a.saveWorker(result, patch)
+	result.resultContract = nil
 	if err != nil {
 		result.Status = SubagentError
 		result.Failure = fmt.Sprintf("could not persist worker result: %v", err)
@@ -397,7 +423,7 @@ func (a *AgentLoop) finishWorker(result WorkerResult, patch *workerPatch, elapse
 		patch = nil
 	}
 	result.Phase = terminalWorkerPhase(result, patch)
-	summary := result.Final
+	summary := result.finalText()
 	if result.Failure != "" {
 		summary = result.Failure
 	}
@@ -467,6 +493,9 @@ func (a *AgentLoop) runSubagent(live *liveWorker, result WorkerResult, baseline 
 			"Complete only the delegated task concisely and return verified facts, file paths, and findings.",
 		result.Role,
 	)
+	if contract := result.resultContract; contract != nil {
+		sys += "\n\nReturn exactly one JSON value as your final response. Match the supplied JSON Schema and omit Markdown fences and surrounding prose. Use tools as needed before the final response.\n<result_schema>\n" + string(contract.raw) + "\n</result_schema>"
+	}
 	childSession.AddMessage(provider.Message{Role: "system", Content: sys})
 	childTools := a.buildReadOnlyWorkerRegistry()
 	approval := a.Approval
@@ -499,7 +528,9 @@ func (a *AgentLoop) runSubagent(live *liveWorker, result WorkerResult, baseline 
 			a.attachLiveWorker(live, worker)
 			a.emitWorker(result, SubagentEvent{Status: SubagentThinking})
 		case EventDelta:
-			a.emitWorker(result, SubagentEvent{Status: SubagentWorking, Delta: ev.Text})
+			if result.resultContract == nil {
+				a.emitWorker(result, SubagentEvent{Status: SubagentWorking, Delta: ev.Text})
+			}
 		case EventToolStart, EventToolResult:
 			update := SubagentEvent{
 				Status: SubagentTool, ToolName: ev.Tool, ToolArgs: ev.Args,
@@ -532,7 +563,15 @@ func (a *AgentLoop) runSubagent(live *liveWorker, result WorkerResult, baseline 
 			result.Failure = "worker stopped before reporting a final response"
 		}
 	default:
-		result.Final = strings.TrimSpace(worker.terminalResponse)
+		text := strings.TrimSpace(worker.terminalResponse)
+		if contract := result.resultContract; contract != nil {
+			result.ResultJSON, result.ResultError = contract.validate(text)
+			if result.ResultError != nil {
+				result.Status, result.Failure = SubagentError, result.ResultError.Message
+			}
+		} else {
+			result.Final = text
+		}
 	}
 
 	if isolated {
