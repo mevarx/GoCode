@@ -78,24 +78,25 @@ const (
 // SubagentEvent reports live telemetry, text deltas, and tool activity from a
 // delegated child subagent to the front-end read-only inspector.
 type SubagentEvent struct {
-	ID           string
-	AttemptID    string
-	Role         string
-	Provider     string
-	Model        string
-	Task         string
-	Status       SubagentStatus
-	Delta        string
-	ToolCallID   string
-	ToolFinished bool
-	Result       *WorkerResult
-	ToolName     string
-	ToolArgs     string
-	ToolResult   string
-	ToolIsErr    bool
-	Summary      string
-	Elapsed      time.Duration
-	Tokens       int
+	ExecutionPolicy string
+	ID              string
+	AttemptID       string
+	Role            string
+	Provider        string
+	Model           string
+	Task            string
+	Status          SubagentStatus
+	Delta           string
+	ToolCallID      string
+	ToolFinished    bool
+	Result          *WorkerResult
+	ToolName        string
+	ToolArgs        string
+	ToolResult      string
+	ToolIsErr       bool
+	Summary         string
+	Elapsed         time.Duration
+	Tokens          int
 }
 
 // LoopEvent is a single thing the agent loop wants the UI to show.
@@ -449,6 +450,7 @@ func (a *AgentLoop) EnsureSystemPrompt() {
 	prompt := BuildSystemPromptWithOptions(opts)
 	if a.Orchestration.Enabled {
 		prompt += "\n\n" + orchestrationSystemAddendum(a.Orchestration)
+		prompt += "\nFull-mode worker policy: " + a.WorkerSettings.Runner.Description() + "."
 	}
 	a.Session.SetSystemMessage(prompt)
 }

@@ -31,26 +31,27 @@ type OrchestrationConfig struct {
 // WorkerResult is the terminal handoff. Live text and tool events continue
 // to be delivered independently to the inspectors.
 type WorkerResult struct {
-	ID             string                 `json:"id"`
-	RunID          string                 `json:"run_id"`
-	AttemptID      string                 `json:"attempt_id,omitempty"`
-	SessionID      string                 `json:"session_id,omitempty"`
-	Mode           string                 `json:"mode,omitempty"`
-	InputRevision  string                 `json:"input_revision,omitempty"`
-	Phase          workerPhase            `json:"phase,omitempty"`
-	Role           string                 `json:"role"`
-	Task           string                 `json:"task"`
-	Provider       string                 `json:"provider"`
-	Model          string                 `json:"model"`
-	Status         SubagentStatus         `json:"status"`
-	Final          string                 `json:"final,omitempty"`
-	ResultJSON     json.RawMessage        `json:"result,omitempty"`
-	ResultError    *WorkerResultError     `json:"result_error,omitempty"`
-	Failure        string                 `json:"failure,omitempty"`
-	PatchID        string                 `json:"patch_id,omitempty"`
-	ChangedPaths   []string               `json:"changed_paths,omitempty"`
-	Verification   []VerificationEvidence `json:"verification,omitempty"`
-	resultContract *workerResultContract
+	ID              string                 `json:"id"`
+	RunID           string                 `json:"run_id"`
+	AttemptID       string                 `json:"attempt_id,omitempty"`
+	SessionID       string                 `json:"session_id,omitempty"`
+	Mode            string                 `json:"mode,omitempty"`
+	ExecutionPolicy string                 `json:"execution_policy,omitempty"`
+	InputRevision   string                 `json:"input_revision,omitempty"`
+	Phase           workerPhase            `json:"phase,omitempty"`
+	Role            string                 `json:"role"`
+	Task            string                 `json:"task"`
+	Provider        string                 `json:"provider"`
+	Model           string                 `json:"model"`
+	Status          SubagentStatus         `json:"status"`
+	Final           string                 `json:"final,omitempty"`
+	ResultJSON      json.RawMessage        `json:"result,omitempty"`
+	ResultError     *WorkerResultError     `json:"result_error,omitempty"`
+	Failure         string                 `json:"failure,omitempty"`
+	PatchID         string                 `json:"patch_id,omitempty"`
+	ChangedPaths    []string               `json:"changed_paths,omitempty"`
+	Verification    []VerificationEvidence `json:"verification,omitempty"`
+	resultContract  *workerResultContract
 }
 
 func (r WorkerResult) finalText() string {
@@ -64,6 +65,9 @@ func compactWorkerSummary(results []WorkerResult) string {
 	var summary strings.Builder
 	for _, result := range results {
 		fmt.Fprintf(&summary, "[%s %s %s/%s] %s", result.Role, result.ID, result.Provider, result.Model, result.Status)
+		if result.ExecutionPolicy != "" {
+			fmt.Fprintf(&summary, "\nExecution policy %s", result.ExecutionPolicy)
+		}
 		if final := result.finalText(); final != "" {
 			fmt.Fprintf(&summary, "\n%s", boundedWorkerText(final, 3000))
 		}
@@ -278,6 +282,9 @@ func (a *AgentLoop) runWorkers(ctx context.Context, tasks []subagentRequest) []W
 			Role: role, Task: strings.TrimSpace(req.Task), Mode: mode,
 			Provider: providerName, Model: model, Status: SubagentQueued, resultContract: contract,
 		}
+		if mode == "full" {
+			result.ExecutionPolicy = a.WorkerSettings.Runner.Mode()
+		}
 		if a.Session != nil {
 			result.SessionID = a.Session.ID()
 		}
@@ -350,6 +357,9 @@ func (a *AgentLoop) captureWorkerInput(ctx context.Context) (*workerBaseline, er
 	if !a.WorkerSettings.Isolated {
 		return nil, errors.New("isolated writing is disabled; use read_only or enable tools.isolated_workers")
 	}
+	if err := a.WorkerSettings.Runner.Check(ctx); err != nil {
+		return nil, err
+	}
 	return captureWorkerBaseline(ctx, a.WorkspaceRoot, a.WorkerSettings.SensitivePatterns)
 }
 
@@ -402,6 +412,7 @@ func (a *AgentLoop) buildReadOnlyWorkerRegistry() *tools.Registry {
 func (a *AgentLoop) emitWorker(result WorkerResult, event SubagentEvent) {
 	event.ID, event.AttemptID, event.Role, event.Task = result.ID, result.AttemptID, result.Role, result.Task
 	event.Provider, event.Model = result.Provider, result.Model
+	event.ExecutionPolicy = result.ExecutionPolicy
 	a.emit(LoopEvent{Kind: EventSubagentUpdate, Subagent: &event})
 }
 
@@ -503,7 +514,7 @@ func (a *AgentLoop) runSubagent(live *liveWorker, result WorkerResult, baseline 
 		approval = tools.NewApprovalGate()
 	}
 	if isolated {
-		childTools = a.ToolRegistry.ForWorkspace(root, a.WorkerSettings.SensitivePatterns, childSession.TrackModifiedFile)
+		childTools = a.ToolRegistry.ForWorkspace(root, a.WorkerSettings.SensitivePatterns, childSession.TrackModifiedFile, a.WorkerSettings.Runner)
 	}
 	worker := &AgentLoop{
 		Registry: a.Registry, Session: childSession, ToolRegistry: childTools,
@@ -513,6 +524,7 @@ func (a *AgentLoop) runSubagent(live *liveWorker, result WorkerResult, baseline 
 	}
 	if isolated {
 		worker.VerifyCommand, worker.VerifyTimeout = a.VerifyCommand, a.VerifyTimeout
+		worker.WorkerSettings.Runner = a.WorkerSettings.Runner
 		if a.journalStore() != nil {
 			worker.workerMutationRecorder = func(intent tools.MutationIntent) (func(string) error, error) {
 				intent.Name = "worker " + result.ID + " " + intent.Name

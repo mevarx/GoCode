@@ -249,6 +249,11 @@ func runAgent(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("failed to load config: %w", err)
 	}
 
+	workerRunner, err := tools.NewWorkspaceRunner(cfg.Tools.WorkerExecution)
+	if err != nil {
+		return err
+	}
+
 	for _, warning := range config.InlineAPIKeyWarnings(cfg) {
 		fmt.Fprintln(os.Stderr, warning)
 	}
@@ -501,7 +506,7 @@ func runAgent(cmd *cobra.Command, args []string) error {
 	// (NonInteractive parity). The TUI path installs the same runner below.
 	loop.Hooks = hookRunner
 	loop.NonInteractive = flagHeadless
-	workers := agent.WorkerSettings{Isolated: cfg.Tools.IsolatedWorkers, SensitivePatterns: cfg.Permissions.SensitivePatterns}
+	workers := agent.WorkerSettings{Isolated: cfg.Tools.IsolatedWorkers, SensitivePatterns: cfg.Permissions.SensitivePatterns, Runner: workerRunner}
 	orchestration := agent.OrchestrationConfig{Enabled: flagOrchestrate}
 	loop.WorkerSettings = workers
 	loop.SetOrchestration(orchestration)
@@ -856,6 +861,16 @@ func runDoctor(cmd *cobra.Command, args []string) error {
 	ctx := context.Background()
 	fmt.Println("Perrin Doctor — Diagnostic Health Check")
 	fmt.Println("──────────────────────────────────────────")
+
+	runner, err := tools.NewWorkspaceRunner(cfg.Tools.WorkerExecution)
+	if err != nil {
+		return err
+	}
+	if err := runner.Check(ctx); err != nil {
+		fmt.Printf("✗ worker execution %v\n", err)
+	} else {
+		fmt.Printf("✓ worker execution %s\n", runner.Description())
+	}
 
 	for _, warning := range config.InlineAPIKeyWarnings(cfg) {
 		fmt.Println(warning)

@@ -247,7 +247,7 @@ Tool calls then run in three passes:
  2000 bytes; the model and transcript receive the full result. A post-hook halt
  ends the turn once every result is in the transcript.
 
-**Auto-verify.** Configuring `[tools] verify_command` runs it once after each round that executes a workspace mutation. Perrin runs the command in that loop's workspace under `verify_timeout_seconds` (default 120). Verification evidence carries the command, workspace, exit status, duration, up to 8 KiB of redacted output, and Go compiler/test locations when the output includes them. A failure reaches the UI and the next provider round.
+**Auto-verify.** Configuring `[tools] verify_command` runs it once after each round that executes a workspace mutation. Perrin runs the command under `verify_timeout_seconds` (default 120). The configured worker execution policy also controls verification. Restricted parent verification uses a disposable snapshot of the eligible combined workspace. Verification evidence carries the command, workspace, exit status, duration, up to 8 KiB of redacted output, and Go compiler/test locations when the output includes them. A failure reaches the UI and the next provider round.
 
 **Worker handoff and review.** Each delegation returns one structured result per task in submission order. The inspector streams intermediate activity and shows the terminal response and patch reference when the worker exits. Full-mode workers start from one captured snapshot and use disposable Git worktrees with their own tool roots. Reviewable changes include binary diffs and exact before/after file states. Patch application checks those states, serializes writes, restores earlier writes if an application fails, and leaves the parent Git index intact.
 

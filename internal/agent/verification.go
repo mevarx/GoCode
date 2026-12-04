@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -26,13 +28,14 @@ const (
 )
 
 type VerificationEvidence struct {
-	Command     string                   `json:"command"`
-	Workspace   string                   `json:"workspace"`
-	Status      VerificationStatus       `json:"status"`
-	ExitCode    *int                     `json:"exit_code,omitempty"`
-	DurationMS  int64                    `json:"duration_ms"`
-	Output      string                   `json:"output,omitempty"`
-	Diagnostics []VerificationDiagnostic `json:"diagnostics,omitempty"`
+	Command         string                   `json:"command"`
+	Workspace       string                   `json:"workspace"`
+	ExecutionPolicy string                   `json:"execution_policy,omitempty"`
+	Status          VerificationStatus       `json:"status"`
+	ExitCode        *int                     `json:"exit_code,omitempty"`
+	DurationMS      int64                    `json:"duration_ms"`
+	Output          string                   `json:"output,omitempty"`
+	Diagnostics     []VerificationDiagnostic `json:"diagnostics,omitempty"`
 }
 
 type VerificationDiagnostic struct {
@@ -65,7 +68,7 @@ func verificationDiagnostics(output string) []VerificationDiagnostic {
 
 func (a *AgentLoop) skippedVerification() VerificationEvidence {
 	command, _ := tools.RedactToolOutput(strings.TrimSpace(a.VerifyCommand))
-	return VerificationEvidence{Command: command, Workspace: a.WorkspaceRoot, Status: VerifySkipped}
+	return VerificationEvidence{Command: command, Workspace: a.WorkspaceRoot, Status: VerifySkipped, ExecutionPolicy: a.WorkerSettings.Runner.Mode()}
 }
 
 // runAutoVerify executes the configured verification in this loop's workspace.
@@ -103,14 +106,24 @@ func (a *AgentLoop) runAutoVerify(ctx context.Context) {
 			scrub = append(scrub, shell.EnvScrub...)
 		}
 	}
-	err = tools.RunWorkspaceCommand(vctx, a.WorkspaceRoot, command, scrub, out, out)
+	err = a.runVerificationCommand(vctx, command, scrub, out)
 	evidence.DurationMS = time.Since(started).Milliseconds()
 	output := strings.TrimSpace(out.String())
+	if err != nil && output == "" {
+		output = err.Error()
+	}
 	if out.truncated {
 		output += "\n… (truncated)"
 	}
 	evidence.Output, _ = tools.RedactToolOutput(output)
 	evidence.Diagnostics = verificationDiagnostics(evidence.Output)
+	if a.WorkerSettings.Runner.Restricted() {
+		for i := range evidence.Diagnostics {
+			if relative, ok := strings.CutPrefix(evidence.Diagnostics[i].Path, "/workspace/"); ok {
+				evidence.Diagnostics[i].Path = filepath.Join(a.WorkspaceRoot, filepath.FromSlash(relative))
+			}
+		}
+	}
 
 	code := 0
 	switch {
@@ -161,6 +174,26 @@ func (a *AgentLoop) runAutoVerify(ctx context.Context) {
 		a.Session.AddMessage(provider.Message{Role: "user", Content: message})
 	}
 	a.emit(LoopEvent{Kind: EventNotice, Text: notice, Verification: &evidence})
+}
+
+func (a *AgentLoop) runVerificationCommand(ctx context.Context, command string, scrub []string, out *cappedBuffer) error {
+	runner := a.WorkerSettings.Runner
+	root := a.WorkspaceRoot
+	if runner.Restricted() && !a.isChildAgent {
+		// Verify the combined eligible tree without exposing the parent's
+		// ignored files, Git metadata, or writes from the verification run.
+		baseline, err := captureWorkerBaseline(ctx, root, a.WorkerSettings.SensitivePatterns)
+		if err != nil {
+			return fmt.Errorf("capture workspace for restricted verification: %w", err)
+		}
+		checkout, _, err := baseline.checkout(ctx)
+		if err != nil {
+			return fmt.Errorf("create workspace for restricted verification: %w", err)
+		}
+		defer os.RemoveAll(checkout)
+		root = checkout
+	}
+	return runner.Run(ctx, root, command, scrub, out, out)
 }
 
 func exitCode(err error) int {
