@@ -3,6 +3,10 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -11,6 +15,7 @@ import (
 	"time"
 
 	"github.com/mevarx/Perrin/internal/provider"
+	"github.com/mevarx/Perrin/internal/session"
 	"github.com/mevarx/Perrin/internal/tools"
 )
 
@@ -309,6 +314,7 @@ func TestAutoVerifyTimesOut(t *testing.T) {
 	loop, events := newVerifyEngine(p, reg)
 	loop.VerifyCommand = "exec sleep 10"
 	loop.VerifyTimeout = 200 * time.Millisecond
+	loop.VerifyRetryOnFailure = true
 
 	start := time.Now()
 	if err := loop.RunTurn(context.Background(), "go"); err != nil {
@@ -325,6 +331,196 @@ func TestAutoVerifyTimesOut(t *testing.T) {
 	messages := autoVerifyUserMessages(loop)
 	if len(messages) != 1 || !strings.Contains(messages[0], "timed out") {
 		t.Fatalf("expected a timeout user message, got %v", messages)
+	}
+	if evidence := observedVerification(t, *events); evidence.Status != VerifyTimedOut || len(evidence.Attempts) != 0 {
+		t.Fatalf("initial timeout was retried: %+v", evidence)
+	}
+}
+
+// TestAutoVerifyRetryPreservesEvidence checks the file, next model round,
+// notice, and saved session independently of the command's own output.
+func TestAutoVerifyRetryPreservesEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		retry    bool
+		second   int
+		want     VerificationStatus
+		attempts int
+	}{
+		{"off by default", false, 0, VerifyFailed, 1},
+		{"passes on retry", true, 0, VerifyPassedAfterRetry, 2},
+		{"fails twice", true, 8, VerifyFailed, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := &verifyProvider{rounds: [][]provider.ToolCall{{
+				{ID: "edit", Name: "fake_edit", Args: json.RawMessage(`{}`)},
+			}}}
+			reg := tools.NewRegistry()
+			edit := &verifyFakeTool{name: "fake_edit"}
+			if err := reg.Register(edit); err != nil {
+				t.Fatal(err)
+			}
+			loop, events := newVerifyEngine(p, reg)
+			loop.VerifyCommand = retryVerifyCommand(tc.second)
+			loop.VerifyRetryOnFailure = tc.retry
+			loop.WorkspaceRoot = t.TempDir()
+			store, err := session.NewStore(filepath.Join(t.TempDir(), "verify.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer store.Close()
+			if _, err := store.CreateSessionWithWorkspace("verify-retry", "", "", "m", loop.WorkspaceRoot); err != nil {
+				t.Fatal(err)
+			}
+			loop.Session = NewSessionWithStore("verify-retry", "", "m", store)
+			dispatched := 0
+			loop.workerMutationRecorder = func(intent tools.MutationIntent) (func(string) error, error) {
+				if intent.Name == "verify_command" {
+					dispatched++
+					if dispatched == 2 {
+						entries, err := store.JournalEntries(loop.Session.ID(), loop.WorkspaceRoot, "verification", "failed")
+						if err != nil || len(entries) != 1 || !strings.Contains(string(entries[0].Payload), "initial failure") {
+							return nil, fmt.Errorf("first result was not saved before retry: %+v (%v)", entries, err)
+						}
+					}
+				}
+				return loop.recordToolMutation(intent)
+			}
+			if err := loop.RunTurn(t.Context(), "edit"); err != nil {
+				t.Fatal(err)
+			}
+			if edit.executions() != 1 {
+				t.Fatalf("an edit was repeated: %d executions", edit.executions())
+			}
+
+			data, err := os.ReadFile(filepath.Join(loop.WorkspaceRoot, "verify-attempts"))
+			if err != nil || len(strings.Fields(string(data))) != tc.attempts {
+				t.Fatalf("command attempts = %q (%v), want %d", data, err, tc.attempts)
+			}
+			evidence := observedVerification(t, *events)
+			if evidence.Status != tc.want {
+				t.Fatalf("status = %q, want %q", evidence.Status, tc.want)
+			}
+			if tc.attempts == 1 {
+				checkVerificationAttempt(t, evidence.ExitCode, evidence.Output, evidence.Diagnostics)
+				if len(evidence.Attempts) != 0 {
+					t.Fatalf("single attempt changed the JSON shape: %+v", evidence)
+				}
+			} else {
+				if len(evidence.Attempts) != 2 || evidence.Attempts[0].Status != VerifyFailed {
+					t.Fatalf("retry did not preserve the first failure: %+v", evidence)
+				}
+				first, second := evidence.Attempts[0], evidence.Attempts[1]
+				checkVerificationAttempt(t, first.ExitCode, first.Output, first.Diagnostics)
+				if second.ExitCode == nil || *second.ExitCode != tc.second || !strings.Contains(second.Output, "RETRY_OUTPUT") ||
+					evidence.ExitCode == nil || *evidence.ExitCode != tc.second || evidence.DurationMS != first.DurationMS+second.DurationMS {
+					t.Fatalf("unexpected retry evidence: %+v", evidence)
+				}
+			}
+			notices := autoVerifyNotices(*events)
+			if len(notices) != 1 || !strings.Contains(notices[0], "initial failure") {
+				t.Fatalf("first failure is missing from the UI notice: %v", notices)
+			}
+			sawFailure := false
+			for _, msg := range p.lastHistory() {
+				if msg.Role == "user" && strings.Contains(msg.Content, "fixture.go:7:2: initial failure") {
+					sawFailure = true
+				}
+			}
+			if !sawFailure {
+				t.Fatal("first failure is missing from the next provider round")
+			}
+			entries, err := store.JournalEntries(loop.Session.ID(), loop.WorkspaceRoot, "verification", "")
+			if err != nil || len(entries) != 1 || entries[0].Status != string(tc.want) {
+				t.Fatalf("verification journal: %+v, %v", entries, err)
+			}
+			wire, err := json.Marshal(evidence)
+			if err != nil || string(entries[0].Payload) != string(wire) {
+				t.Fatalf("journal evidence differs from the notice: %s versus %s (%v)", entries[0].Payload, wire, err)
+			}
+			operations, err := store.JournalEntries(loop.Session.ID(), loop.WorkspaceRoot, "tool", "completed")
+			if err != nil {
+				t.Fatal(err)
+			}
+			attempts := 0
+			for _, entry := range operations {
+				var intent tools.MutationIntent
+				if err := json.Unmarshal(entry.Payload, &intent); err != nil {
+					t.Fatal(err)
+				}
+				if intent.Name == "verify_command" {
+					attempts++
+				}
+			}
+			if attempts != tc.attempts {
+				t.Fatalf("journaled command attempts = %d, want %d", attempts, tc.attempts)
+			}
+		})
+	}
+}
+
+func retryVerifyCommand(secondExit int) string {
+	if runtime.GOOS == "windows" {
+		return fmt.Sprintf("if exist verify-attempts (echo second>>verify-attempts & echo RETRY_OUTPUT & exit /b %d) else (echo first>verify-attempts & echo fixture.go:7:2: initial failure & exit /b 7)", secondExit)
+	}
+	return fmt.Sprintf("if test -f verify-attempts; then echo second >>verify-attempts; echo RETRY_OUTPUT; exit %d; fi; echo first >verify-attempts; echo 'fixture.go:7:2: initial failure'; exit 7", secondExit)
+}
+
+func observedVerification(t *testing.T, events []LoopEvent) VerificationEvidence {
+	t.Helper()
+	var evidence *VerificationEvidence
+	for _, event := range events {
+		if event.Verification != nil {
+			if evidence != nil {
+				t.Fatal("multiple verification events")
+			}
+			evidence = event.Verification
+		}
+	}
+	if evidence == nil {
+		t.Fatal("verification evidence not published")
+	}
+	return *evidence
+}
+
+func checkVerificationAttempt(t *testing.T, code *int, output string, diagnostics []VerificationDiagnostic) {
+	t.Helper()
+	if code == nil || *code != 7 || !strings.Contains(output, "fixture.go:7:2: initial failure") ||
+		len(diagnostics) != 1 || diagnostics[0].Line != 7 || diagnostics[0].Column != 2 {
+		t.Fatalf("initial failure did not survive: code %v, output %q, diagnostics %+v", code, output, diagnostics)
+	}
+}
+
+func TestAutoVerifyRetrySharesDeadline(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires a POSIX sleep fixture")
+	}
+	loop, events := newVerifyEngine(&verifyProvider{}, tools.NewRegistry())
+	loop.WorkspaceRoot = t.TempDir()
+	loop.VerifyCommand = "if test -f verify-attempts; then echo retry >>verify-attempts; exec sleep 1.8; fi; echo first >verify-attempts; sleep 0.8; exit 7"
+	loop.VerifyRetryOnFailure = true
+	loop.VerifyTimeout = 2 * time.Second
+	loop.runAutoVerify(t.Context())
+	evidence := observedVerification(t, *events)
+	if evidence.Status != VerifyTimedOut || len(evidence.Attempts) != 2 ||
+		evidence.Attempts[0].Status != VerifyFailed || evidence.Attempts[1].Status != VerifyTimedOut {
+		t.Fatalf("attempts did not share the timeout: %+v", evidence)
+	}
+}
+
+func TestAutoVerifyRetryRequiresSettledOutcome(t *testing.T) {
+	loop, events := newVerifyEngine(&verifyProvider{}, tools.NewRegistry())
+	loop.WorkspaceRoot = t.TempDir()
+	loop.VerifyCommand = retryVerifyCommand(0)
+	loop.VerifyRetryOnFailure = true
+	intents := 0
+	loop.workerMutationRecorder = func(tools.MutationIntent) (func(string) error, error) {
+		intents++
+		return func(string) error { return errors.New("fixture cannot settle the outcome") }, nil
+	}
+	loop.runAutoVerify(t.Context())
+	if evidence := observedVerification(t, *events); evidence.Status != VerifyFailed || intents != 1 || len(evidence.Attempts) != 0 {
+		t.Fatalf("command retried with an unsettled outcome: %+v, intents %d", evidence, intents)
 	}
 }
 

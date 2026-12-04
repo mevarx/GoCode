@@ -192,8 +192,9 @@ process and never widen to different arguments or commands.
 | `max_tool_iterations` | int | `0` → 50 | v0.7.5 | Provider round-trips allowed per user turn. Zero or negative uses 50. |
 | `max_repeated_tool_calls` | int | `0` → 3 | v0.7.5 | Maximum consecutive batches repeating identical tool calls (same name, same canonical arguments). Zero or negative uses 3. Independently, a signature stop ends a turn when one tool+args signature appears in more than 5 of the last 10 batches, even interleaved. |
 | `max_context_tokens` | int | `0` | v0.7.5 | Overrides the per-model token budget. Zero or negative derives it as 80% of the active model's window. (This key lives under `[tools]`, not `[context]`.) |
-| `verify_command` | string | `""` | v0.7.5 | Command run once after any provider round that executed a tool able to modify the workspace. Empty disables auto-verify. Uses the execution policy below and runs without an approval prompt. |
-| `verify_timeout_seconds` | int | `120` | v0.7.5 | Bound on one auto-verify run. Zero or negative uses 120. Only consulted when `verify_command` is set. |
+| `verify_command` | string | `""` | v0.7.5 | Command run after any provider round that executed a tool able to modify the workspace. Empty disables auto-verify. Uses the execution policy below and runs without an approval prompt. |
+| `verify_timeout_seconds` | int | `120` | v0.7.5 | Total time for verification, including any retry. Zero or negative uses 120. |
+| `verify_retry_on_failure` | bool | `false` | Unreleased | Run the verification command once more after a known nonzero exit. Use this for commands that are safe to repeat. A pass on retry is reported as `passed_after_retry` and includes the original failure. |
 | `isolated_workers` | bool | `false` | Unreleased | Permit full-mode delegation into disposable Git worktrees. Review the resulting patch before applying it. |
 | `worker_execution` | string | `"trusted"` | Unreleased | Use `"trusted"` local execution or `"restricted"` Linux isolation for full-mode worker shell commands and automatic verification. |
 
@@ -431,6 +432,7 @@ max_repeated_tool_calls = 3          # identical consecutive batches per turn
 max_context_tokens = 0               # 0: 80% of the active model's window
 verify_command = "go test ./..."     # runs after mutating rounds; empty disables
 verify_timeout_seconds = 120
+# verify_retry_on_failure = true     # one retry within the same timeout
 
 [tools.shell]
 timeout_seconds = 30

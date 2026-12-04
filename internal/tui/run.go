@@ -55,6 +55,7 @@ func Run(
 	scratchpad *tools.ScratchpadStore,
 	verifyCommand string,
 	verifyTimeout time.Duration,
+	verifyRetryOnFailure bool,
 	motion MotionSettings,
 	theme ThemeSettings,
 	sidebar SidebarInfo,
@@ -82,6 +83,7 @@ func Run(
 	engine.Scratchpad = scratchpad
 	engine.VerifyCommand = verifyCommand
 	engine.VerifyTimeout = verifyTimeout
+	engine.VerifyRetryOnFailure = verifyRetryOnFailure
 	// the hook engine is built once in main and shared by every UI path.
 	// Nil means no hooks configured: zero overhead.
 	engine.Hooks = hookRunner

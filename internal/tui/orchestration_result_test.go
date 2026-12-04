@@ -41,3 +41,22 @@ func TestWorkerInspectorClosesEmptyConcurrentToolResultAndShowsPatch(t *testing.
 		t.Errorf("worker inspector contains untrusted escape or preamble")
 	}
 }
+
+func TestWorkerInspectorShowsVerificationPassedAfterRetry(t *testing.T) {
+	m := newThemeTestModel()
+	m.orch.cfg.Enabled = true
+	m.inspectedSubagentID = "worker"
+	m.orch.applyEvent(agent.SubagentEvent{
+		ID: "worker", Status: agent.SubagentDone, Summary: "Updated tests",
+		Result: &agent.WorkerResult{Verification: []agent.VerificationEvidence{{
+			Status: agent.VerifyPassedAfterRetry,
+			Attempts: []agent.VerificationAttempt{
+				{Status: agent.VerifyFailed},
+				{Status: agent.VerifyPassed},
+			},
+		}}},
+	}, time.Now())
+	if view := m.renderSubagentInspector(100, 25); !strings.Contains(view, "Verification: passed after retry (2 attempts)") {
+		t.Fatalf("worker inspector did not distinguish retry success:\n%s", view)
+	}
+}

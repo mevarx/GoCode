@@ -83,7 +83,10 @@ func compactWorkerSummary(results []WorkerResult) string {
 		}
 		if len(result.Verification) > 0 {
 			last := result.Verification[len(result.Verification)-1]
-			fmt.Fprintf(&summary, "\nVerification %s (%d runs)", last.Status, len(result.Verification))
+			fmt.Fprintf(&summary, "\nVerification %s (%d checks)", last.Status.Label(), len(result.Verification))
+			if len(last.Attempts) > 1 {
+				fmt.Fprintf(&summary, "\nInitial failure before retry: %s", boundedWorkerText(last.Attempts[0].Output, 1300))
+			}
 			if last.Status == VerifyFailed || last.Status == VerifyTimedOut {
 				fmt.Fprintf(&summary, "\n%s", boundedWorkerText(last.Output, 1300))
 			}
@@ -524,6 +527,7 @@ func (a *AgentLoop) runSubagent(live *liveWorker, result WorkerResult, baseline 
 	}
 	if isolated {
 		worker.VerifyCommand, worker.VerifyTimeout = a.VerifyCommand, a.VerifyTimeout
+		worker.VerifyRetryOnFailure = a.VerifyRetryOnFailure
 		worker.WorkerSettings.Runner = a.WorkerSettings.Runner
 		if a.journalStore() != nil {
 			worker.workerMutationRecorder = func(intent tools.MutationIntent) (func(string) error, error) {
