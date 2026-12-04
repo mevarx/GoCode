@@ -1,0 +1,34 @@
+{
+  "duplicate-handler": {
+    "prompt": "In handlers.go, change the default return value of secondHandler to \"secondary\". firstHandler must keep its current behavior. Change only that return string in handlers.go. Preserve the existing staged and unstaged changes in notes.txt. Use the file tools. The benchmark runner will run tests after your turn.",
+    "files": {
+      "go.mod": "module example.com/benchmark\n\ngo 1.26.0\n",
+      "handlers.go": "package benchmark\n\nfunc firstHandler(name string) string {\n\tif name == \"\" {\n\t\treturn \"default\"\n\t}\n\treturn name\n}\n\nfunc secondHandler(name string) string {\n\tif name == \"\" {\n\t\treturn \"default\"\n\t}\n\treturn name\n}\n",
+      "notes.txt": "Committed note.\n"
+    },
+    "staged": {"notes.txt": "Committed note.\nStaged note.\n"},
+    "unstaged": {"notes.txt": "Committed note.\nStaged note.\nUnstaged note.\n"},
+    "reference": {
+      "handlers.go": "package benchmark\n\nfunc firstHandler(name string) string {\n\tif name == \"\" {\n\t\treturn \"default\"\n\t}\n\treturn name\n}\n\nfunc secondHandler(name string) string {\n\tif name == \"\" {\n\t\treturn \"secondary\"\n\t}\n\treturn name\n}\n"
+    },
+    "exact": true,
+    "held_out_go_test": "package benchmark\n\nimport \"testing\"\n\nfunc TestHandlers(t *testing.T) {\n\tif firstHandler(\"\") != \"default\" || secondHandler(\"\") != \"secondary\" { t.Fatal(\"wrong defaults\") }\n\tif firstHandler(\"Alice\") != \"Alice\" || secondHandler(\"Bob\") != \"Bob\" { t.Fatal(\"explicit names must pass through\") }\n}\n"
+  },
+  "cross-file-regression": {
+    "prompt": "Fix two callers of NormalizeName. DisplayName in display.go should trim surrounding whitespace and preserve capitalization. RouteKey in route.go should trim surrounding whitespace and lowercase the result by using NormalizeName. Change only display.go and route.go. Do not modify NormalizeName or any other file. Use the file tools. The benchmark runner will run tests after your turn.",
+    "files": {
+      "go.mod": "module example.com/benchmark\n\ngo 1.26.0\n",
+      "normalize.go": "package benchmark\n\nimport \"strings\"\n\nfunc NormalizeName(raw string) string {\n\treturn strings.ToLower(strings.TrimSpace(raw))\n}\n",
+      "display.go": "package benchmark\n\nfunc DisplayName(raw string) string {\n\treturn NormalizeName(raw)\n}\n",
+      "route.go": "package benchmark\n\nfunc RouteKey(raw string) string {\n\treturn raw\n}\n"
+    },
+    "staged": {},
+    "unstaged": {},
+    "reference": {
+      "display.go": "package benchmark\n\nimport \"strings\"\n\nfunc DisplayName(raw string) string {\n\treturn strings.TrimSpace(raw)\n}\n",
+      "route.go": "package benchmark\n\nfunc RouteKey(raw string) string {\n\treturn NormalizeName(raw)\n}\n"
+    },
+    "exact": false,
+    "held_out_go_test": "package benchmark\n\nimport (\n\t\"go/ast\"\n\t\"go/parser\"\n\t\"go/token\"\n\t\"testing\"\n)\n\nfunc TestDisplayAndRoute(t *testing.T) {\n\tfor _, tc := range []struct{ input, display, route string }{{\"  Alice Smith \\t\", \"Alice Smith\", \"alice smith\"}, {\"\\nÉCHO\\u00a0\", \"ÉCHO\", \"écho\"}, {\"\\t \u2003\", \"\", \"\"}} {\n\t\tif DisplayName(tc.input) != tc.display || RouteKey(tc.input) != tc.route { t.Errorf(\"incorrect result for %q\", tc.input) }\n\t}\n\tparsed, err := parser.ParseFile(token.NewFileSet(), \"route.go\", nil, 0)\n\tif err != nil { t.Fatal(err) }\n\tusesNormalizer := false\n\tfor _, decl := range parsed.Decls {\n\t\tif fn, ok := decl.(*ast.FuncDecl); ok && fn.Name.Name == \"RouteKey\" {\n\t\t\tast.Inspect(fn.Body, func(node ast.Node) bool {\n\t\t\t\tif call, ok := node.(*ast.CallExpr); ok {\n\t\t\t\t\tif name, ok := call.Fun.(*ast.Ident); ok && name.Name == \"NormalizeName\" { usesNormalizer = true }\n\t\t\t\t}\n\t\t\t\treturn true\n\t\t\t})\n\t\t}\n\t}\n\tif !usesNormalizer { t.Fatal(\"RouteKey must call NormalizeName\") }\n}\n"
+  }
+}

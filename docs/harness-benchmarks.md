@@ -49,7 +49,7 @@ These runs used Linux amd64 on an AMD EPYC 9V74. Each attempt asks for the ambig
 
 ## Live comparison report
 
-A live Perrin, Pi, and OMP baseline is pending. Use the same fixture commit, starting state, prompt, model version, reasoning settings, and budgets for all three wherever supported. Pin both the installed version and Git revision of each harness. Run stock settings first, then record any configured run separately with its tools, permissions, and extensions. Randomize run order, start from a fresh workspace each time, and fix the provider-outage retry rule before running.
+See the [single-model editing baseline](../benchmarks/live/results/2026-12-04.md) and [reproduction commands](../benchmarks/live/README.md). Use the same fixture commit, starting state, prompt, model version, reasoning settings, and budgets wherever supported. Pin the installed version and Git revision of each harness. Record the tools, permissions, and extensions for each track. Randomize run order, start from a fresh workspace each time, and fix the provider-outage retry rule before running.
 
 Record one row per attempt. Keep the fixture manifest and exact prompts with the report.
 
