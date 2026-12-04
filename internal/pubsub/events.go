@@ -47,6 +47,7 @@ type PermissionRequest struct {
 	ToolCallID   string `json:"tool_call_id,omitempty"`
 	Path         string `json:"path,omitempty"`
 	GrantKey     string `json:"grant_key,omitempty"`
+	SingleUse    bool   `json:"single_use,omitempty"`
 }
 
 // PermissionNotification is the prompt state machine the UI renders: all three

@@ -509,6 +509,7 @@ func runAgent(cmd *cobra.Command, args []string) error {
 	workers := agent.WorkerSettings{Isolated: cfg.Tools.IsolatedWorkers, SensitivePatterns: cfg.Permissions.SensitivePatterns, Runner: workerRunner}
 	orchestration := agent.OrchestrationConfig{Enabled: flagOrchestrate}
 	loop.WorkerSettings = workers
+	loop.RegisterGoSemanticTools()
 	loop.SetOrchestration(orchestration)
 
 	// Headless wins over --tui: the default --tui=true must not open a TUI on a

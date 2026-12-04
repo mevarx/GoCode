@@ -125,6 +125,27 @@ owns rendering, input editing, overlays, and animation. See
 **`internal/version`** carries the semantic version; release builds inject it with
 `-ldflags -X`.
 
+## Go semantic tools
+
+Install [gopls](https://go.dev/gopls/) and put it and the workspace's Go
+toolchain on PATH. Start Perrin at the root of a Git worktree. Analysis runs
+on a temporary snapshot of eligible tracked and untracked files, including
+uncommitted changes. The Go toolchain uses modules already in the local
+cache and cannot download dependencies. Ignored and sensitive files are
+excluded from the snapshot.
+
+- `go_symbol` takes `path`, `line`, `column`, and `action` set to
+  `definition` or `references`. It returns up to 200 workspace locations.
+- `go_rename` takes `path`, `line`, `column`, and `new_name`. It applies
+  text edits to existing eligible Go files through the normal approval
+  policy. The displayed diff authorizes one invocation. If the eligible
+  workspace changes before apply, rerun the call for a fresh preview.
+  Perrin journals the write and preserves the Git index.
+
+Both tools use one-based line numbers and Unicode character columns.
+The rename tool is available to the parent agent in the TUI, terminal,
+and headless interfaces.
+
 ## One turn, end to end
 
 ```text

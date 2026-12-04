@@ -56,6 +56,7 @@ var errApprovalCancelled = errors.New("approval cancelled")
 
 // promptInfo carries the server-side identity of one approval request.
 type promptInfo struct {
+	singleUse  bool
 	sessionID  string
 	toolCallID string
 	toolName   string
@@ -352,6 +353,7 @@ func (g *ApprovalGate) decide(ctx context.Context, info promptInfo, args json.Ra
 		ToolCallID:   info.toolCallID,
 		Path:         key.Path,
 		GrantKey:     key.GrantKey,
+		SingleUse:    info.singleUse,
 	}
 	g.registerPending(p)
 
@@ -488,6 +490,7 @@ func (g *ApprovalGate) presentHook(snap pubsub.PermissionRequest) (ApprovalChoic
 	if g.OnPresentPrompt != nil {
 		return g.OnPresentPrompt(ApprovalPrompt{
 			TrustedReadOnly: trusted,
+			SingleUse:       snap.SingleUse,
 			ID:              snap.ID,
 			ToolName:        displayName,
 			Args:            snap.Args,
@@ -511,10 +514,10 @@ func (g *ApprovalGate) presentHook(snap pubsub.PermissionRequest) (ApprovalChoic
 	if len(trusted) > 0 {
 		fmt.Println("Read-only turn includes trusted MCP tools:", strings.Join(trusted, ", "))
 	}
-	return g.promptTerminal(displayName, snap.Args, displayPreview, displayDanger)
+	return g.promptTerminal(displayName, snap.Args, displayPreview, displayDanger, snap.SingleUse)
 }
 
-func (g *ApprovalGate) promptTerminal(displayName string, args json.RawMessage, displayPreview string, danger string) (ApprovalChoice, error) {
+func (g *ApprovalGate) promptTerminal(displayName string, args json.RawMessage, displayPreview string, danger string, singleUse bool) (ApprovalChoice, error) {
 	fmt.Println()
 	fmt.Println(strings.Repeat("─", 50))
 	fmt.Printf("🔧 Tool: %s\n", displayName)
@@ -541,7 +544,11 @@ func (g *ApprovalGate) promptTerminal(displayName string, args json.RawMessage, 
 	}
 
 	fmt.Println(strings.Repeat("─", 50))
-	fmt.Print("Approve? [y]es / [a]llow exact args this session / [r]ead-only tools this turn / [e]dit / [n]o: ")
+	fmt.Print("Approve? [y]es")
+	if !singleUse {
+		fmt.Print(" / [a]llow exact args this session")
+	}
+	fmt.Print(" / [r]ead-only tools this turn / [e]dit / [n]o: ")
 
 	line, err := g.readLine()
 	if err != nil {
@@ -664,6 +671,7 @@ func (g *ApprovalGate) prepareCall(ctx context.Context, tool Tool, args json.Raw
 
 	scoped, singleApproval := tool.(ApprovalScopedTool)
 	if singleApproval {
+		info.singleUse = true
 		tool = scoped.NewApprovalInvocation()
 	}
 
@@ -856,7 +864,7 @@ func executeToolRecovered(ctx context.Context, tool Tool, args json.RawMessage) 
 	name := tool.Spec().Name
 	var settle func(string) error
 	switch name {
-	case "file_write", "file_patch", "apply_worker_patch", "delegate_subagent", "delegate_parallel":
+	case "file_write", "file_patch", "apply_worker_patch", "go_rename", "delegate_subagent", "delegate_parallel":
 		// These tools journal individual mutations at their commit boundary.
 	default:
 		settle, err = BeginMutation(ctx, toolMutationIntent(name, args))
