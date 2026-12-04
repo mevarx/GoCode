@@ -15,6 +15,7 @@ type ShellExecTool struct {
 	Timeout        time.Duration
 	WorkspaceRoot  string
 	MaxOutputBytes int
+	Runner         *WorkspaceRunner
 	// EnvScrub lists additional env var names or patterns to drop from the
 	// child process environment, on top of the built-in credential patterns.
 	EnvScrub []string
@@ -27,9 +28,15 @@ type shellExecArgs struct {
 }
 
 func (s *ShellExecTool) Spec() ToolSpec {
+	desc := "Execute a shell command and return its stdout and stderr."
+	if s.Runner.Restricted() {
+		desc += " Runs in the sandbox at /workspace with private temporary files and no network."
+	} else {
+		desc += " Use this to run build commands, tests, list files, inspect the system, etc. The command runs in the user's shell with the workspace as its working directory. The shell is NOT confined to the workspace: it can read any file the user can. Do not use it to read credential or secret files — use file_read, which enforces the workspace boundary and sensitive-file protection."
+	}
 	return ToolSpec{
 		Name:        "shell_exec",
-		Description: "Execute a shell command and return its stdout and stderr. Use this to run build commands, tests, list files, inspect the system, etc. The command runs in the user's shell with the workspace as its working directory. The shell is NOT confined to the workspace: it can read any file the user can. Do not use it to read credential or secret files — use file_read, which enforces the workspace boundary and sensitive-file protection.",
+		Description: desc,
 		Parameters: json.RawMessage(`{
 			"type": "object",
 			"required": ["command"],
@@ -60,11 +67,16 @@ func (s *ShellExecTool) Preview(ctx context.Context, args json.RawMessage) (Prev
 
 	timeout := s.timeout()
 	workDir := s.WorkspaceRoot
-	if workDir == "" {
+	if s.Runner.Restricted() {
+		workDir = "/workspace"
+	} else if workDir == "" {
 		workDir = "(current directory)"
 	}
 
 	desc := fmt.Sprintf("Command: %s\nWorking directory: %s\nTimeout: %s", a.Command, workDir, timeout)
+	if s.Runner.Restricted() {
+		desc += "\nExecution policy: " + s.Runner.Description()
+	}
 	desc += DescribeFlags(s.Guard.FlagSensitivePaths(a.Command))
 	return Preview{
 		Description: desc,
@@ -90,7 +102,7 @@ func (s *ShellExecTool) Execute(ctx context.Context, args json.RawMessage) (Resu
 	maxOutput := s.maxOutput()
 	stdoutBuf := &cappedWriter{max: maxOutput}
 	stderrBuf := &cappedWriter{max: maxOutput}
-	err := RunWorkspaceCommand(timeoutCtx, s.WorkspaceRoot, a.Command, s.EnvScrub, stdoutBuf, stderrBuf)
+	err := s.Runner.Run(timeoutCtx, s.WorkspaceRoot, a.Command, s.EnvScrub, stdoutBuf, stderrBuf)
 
 	stdoutStr := stdoutBuf.String()
 	if stdoutBuf.capped {
@@ -161,12 +173,16 @@ func RunWorkspaceCommand(ctx context.Context, root, command string, scrub []stri
 	} else {
 		cmd = exec.Command("sh", "-c", command)
 	}
-	configureShellProcess(cmd)
 	cmd.Dir = root
 	cmd.Env = ScrubbedEnv(scrub)
 	if root != "" && runtime.GOOS != "windows" {
 		cmd.Env = append(cmd.Env, "PWD="+root)
 	}
+	return runWorkspaceProcess(ctx, cmd, stdout, stderr)
+}
+
+func runWorkspaceProcess(ctx context.Context, cmd *exec.Cmd, stdout, stderr io.Writer) error {
+	configureShellProcess(cmd)
 	cmd.WaitDelay = waitDelayGrace
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	return runShellProcess(ctx, cmd)

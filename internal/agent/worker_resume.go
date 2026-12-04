@@ -38,6 +38,9 @@ func (a *AgentLoop) resumeWorker(ctx context.Context, id string) tools.Result {
 	}
 	var baseline *workerBaseline
 	if r.Mode == "full" {
+		if r.ExecutionPolicy == tools.ExecutionRestricted && !a.WorkerSettings.Runner.Restricted() {
+			return tools.Result{Error: "Select restricted execution before resuming this worker."}
+		}
 		if a.ToolRegistry == nil {
 			return tools.Result{Error: "worker tools are unavailable in this session"}
 		}
@@ -54,6 +57,7 @@ func (a *AgentLoop) resumeWorker(ctx context.Context, id string) tools.Result {
 		Role: r.Role, Task: r.Task, Mode: r.Mode, Provider: r.Provider, Model: r.Model, resultContract: contract,
 	}
 	if baseline != nil {
+		attempt.ExecutionPolicy = a.WorkerSettings.Runner.Mode()
 		attempt.InputRevision = baseline.revision()
 	}
 	attempt, live := a.queueWorkerAttempt(ctx, savedWorker{

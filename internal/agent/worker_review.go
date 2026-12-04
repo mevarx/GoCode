@@ -19,6 +19,7 @@ import (
 // WorkerSettings controls isolated edits and scoped tool construction.
 type WorkerSettings struct {
 	Isolated          bool
+	Runner            *tools.WorkspaceRunner
 	SensitivePatterns []string
 }
 
@@ -148,6 +149,9 @@ func (t *workerPatchTool) Execute(ctx context.Context, args json.RawMessage) (to
 	}
 	if !workerPatchCanApply(worker, status) {
 		return tools.Result{Error: fmt.Sprintf("worker patch %s cannot be applied again (status %q, rejected %t)", patch.ID, status, worker.Rejected)}, nil
+	}
+	if worker.Result.ExecutionPolicy == tools.ExecutionRestricted && strings.TrimSpace(a.VerifyCommand) != "" && !a.WorkerSettings.Runner.Restricted() {
+		return tools.Result{Error: "Select restricted execution before applying this worker patch with automatic verification enabled."}, nil
 	}
 	if err := ctx.Err(); err != nil {
 		return tools.Result{}, err

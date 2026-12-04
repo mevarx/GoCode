@@ -28,20 +28,21 @@ type subagentToolEntry struct {
 }
 
 type subagentView struct {
-	id        string
-	attemptID string
-	role      string
-	provider  string
-	model     string
-	task      string
-	status    agent.SubagentStatus
-	output    strings.Builder
-	tools     []subagentToolEntry
-	summary   string
-	elapsed   time.Duration
-	tokens    int
-	startedAt time.Time
-	result    *agent.WorkerResult
+	id              string
+	attemptID       string
+	executionPolicy string
+	role            string
+	provider        string
+	model           string
+	task            string
+	status          agent.SubagentStatus
+	output          strings.Builder
+	tools           []subagentToolEntry
+	summary         string
+	elapsed         time.Duration
+	tokens          int
+	startedAt       time.Time
+	result          *agent.WorkerResult
 }
 
 type orchestrationState struct {
@@ -106,6 +107,9 @@ func (o *orchestrationState) applyEvent(ev agent.SubagentEvent, now time.Time) {
 	}
 	if ev.AttemptID != "" {
 		sv.attemptID = ev.AttemptID
+	}
+	if ev.ExecutionPolicy != "" {
+		sv.executionPolicy = safetext.Sanitize(ev.ExecutionPolicy)
 	}
 	if ev.Role != "" {
 		sv.role = ev.Role
@@ -600,6 +604,9 @@ func (m *Model) renderSubagentInspector(width, height int) string {
 
 	var bodyLines []string
 	bodyLines = append(bodyLines, header, taskLine)
+	if sv.executionPolicy != "" {
+		bodyLines = append(bodyLines, "Execution policy "+sv.executionPolicy)
+	}
 	if sv.isLive() && sv.attemptID != "" {
 		label := "Worker target " + safetext.Sanitize(sv.id+"@"+sv.attemptID)
 		bodyLines = append(bodyLines, strings.Split(ansi.Wrap(label, innerW, ""), "\n")...)

@@ -192,11 +192,27 @@ process and never widen to different arguments or commands.
 | `max_tool_iterations` | int | `0` → 50 | v0.7.5 | Provider round-trips allowed per user turn. Zero or negative uses 50. |
 | `max_repeated_tool_calls` | int | `0` → 3 | v0.7.5 | Maximum consecutive batches repeating identical tool calls (same name, same canonical arguments). Zero or negative uses 3. Independently, a signature stop ends a turn when one tool+args signature appears in more than 5 of the last 10 batches, even interleaved. |
 | `max_context_tokens` | int | `0` | v0.7.5 | Overrides the per-model token budget. Zero or negative derives it as 80% of the active model's window. (This key lives under `[tools]`, not `[context]`.) |
-| `verify_command` | string | `""` | v0.7.5 | Command run once after any provider round that executed a tool able to modify the workspace. Empty disables auto-verify. Runs in the workspace **without** an approval prompt. |
+| `verify_command` | string | `""` | v0.7.5 | Command run once after any provider round that executed a tool able to modify the workspace. Empty disables auto-verify. Uses the execution policy below and runs without an approval prompt. |
 | `verify_timeout_seconds` | int | `120` | v0.7.5 | Bound on one auto-verify run. Zero or negative uses 120. Only consulted when `verify_command` is set. |
 | `isolated_workers` | bool | `false` | Unreleased | Permit full-mode delegation into disposable Git worktrees. Review the resulting patch before applying it. |
+| `worker_execution` | string | `"trusted"` | Unreleased | Use `"trusted"` local execution or `"restricted"` Linux isolation for full-mode worker shell commands and automatic verification. |
 
-Enable orchestration with `/orchestrate` in the TUI or `--orchestrate` at startup, including in headless mode. With `isolated_workers = true`, every full-mode task in one delegation starts from the same working-tree snapshot. The snapshot includes the current bytes of staged and unstaged files, deletions, and eligible untracked files. Git worktree isolation requires a Git root and supported regular files. Shell commands and configured verification retain the invoking user's OS permissions.
+Enable orchestration with `/orchestrate` in the TUI or `--orchestrate` at startup, including in headless mode. With `isolated_workers = true`, every full-mode task in one delegation starts from the same working-tree snapshot. The snapshot includes the current bytes of staged and unstaged files, deletions, and eligible untracked files. Git worktree isolation requires a Git root and supported regular files.
+
+Set `worker_execution = "restricted"` to run worker shell commands and automatic
+verification through Linux Bubblewrap at `/usr/bin/bwrap`. The host must permit
+the required namespaces. `perrin doctor` checks the backend before use. A full-mode
+worker reports an unavailable backend before the model starts when the check fails.
+
+Restricted commands see the checkout at `/workspace`, read-only system tools and
+Git metadata, and a private temporary directory and home. Perrin supplies a fixed
+environment with `PATH`, `HOME`, `TMPDIR`, `PWD`, and `LANG`. Network access is
+disabled. Use relative project paths and include any required offline dependencies
+in the eligible workspace. The parent runs restricted verification against a fresh
+copy of the combined workspace, so verification output files stay in that copy.
+Ignored and sensitive files are excluded when building each checkout. Trusted
+execution uses the invoking user's filesystem and network access. Parent shell
+tools and configured hooks use their normal execution context.
 
 Use `/worker list` to find tasks and patches. Pass a worker ID or patch ID to `/worker show ID` for details and to `/worker history ID` for recorded transitions. Use the patch ID with `/worker accept ID` or `/worker reject ID` to decide. Acceptance uses the existing approval flow. A headless policy can allow `apply_worker_patch` and the specific worker editing tools. Perrin runs `verify_command` again after applying a patch to the parent worktree.
 
