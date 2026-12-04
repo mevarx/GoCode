@@ -350,6 +350,14 @@ func (a *AgentLoop) showWorkerHistory(worker savedWorker) {
 }
 
 func (a *AgentLoop) applyWorkerPatch(patch *workerPatch) tools.Result {
+	result := a.applyWorkspacePatch(patch, "apply_worker_patch", "worker patch")
+	if result.Error == "" {
+		result.Output = fmt.Sprintf("Applied worker patch %s (%d files).", patch.ID, len(patch.Files))
+	}
+	return result
+}
+
+func (a *AgentLoop) applyWorkspacePatch(patch *workerPatch, toolName, label string) tools.Result {
 	root, err := os.OpenRoot(a.WorkspaceRoot)
 	if err != nil {
 		return tools.Result{Error: err.Error()}
@@ -362,11 +370,13 @@ func (a *AgentLoop) applyWorkerPatch(patch *workerPatch) tools.Result {
 			return tools.Result{Error: err.Error()}
 		}
 		if err := checkPatchFile(root, change.Path, change.Before); err != nil {
-			return tools.Result{Error: "worker patch needs a fresh approval: " + err.Error()}
+			return tools.Result{Error: label + " needs a fresh approval: " + err.Error()}
 		}
 	}
 
-	finish, err := a.claimMutation(patch.ID, "apply", patch.applyIntent())
+	intent := patch.applyIntent()
+	intent.Name = toolName
+	finish, err := a.claimMutation(patch.ID, "apply", intent)
 	if err != nil {
 		return tools.Result{Error: fmt.Sprintf("cannot record apply intent: %v", err)}
 	}
@@ -378,7 +388,7 @@ func (a *AgentLoop) applyWorkerPatch(patch *workerPatch) tools.Result {
 		if err := finish("rolled back"); err != nil {
 			return tools.Result{Error: fmt.Sprintf("apply outcome unknown: cannot persist rollback: %v", err), OutcomeUnknown: true}
 		}
-		return tools.Result{Error: fmt.Sprintf("worker patch apply rolled back: %v", applyErr)}
+		return tools.Result{Error: fmt.Sprintf("%s apply rolled back: %v", label, applyErr)}
 	}
 	if err := finish("completed"); err != nil {
 		return tools.Result{Error: fmt.Sprintf("apply outcome unknown: cannot persist result: %v", err), OutcomeUnknown: true}
@@ -391,7 +401,7 @@ func (a *AgentLoop) applyWorkerPatch(patch *workerPatch) tools.Result {
 		a.Session.TrackModifiedFile(filepath.Join(a.WorkspaceRoot, change.Path))
 	}
 	tools.InvalidateSensitiveIdentityCache(a.WorkspaceRoot)
-	return tools.Result{Output: fmt.Sprintf("Applied worker patch %s (%d files).", patch.ID, len(patch.Files)), Diff: patch.Diff}
+	return tools.Result{Diff: patch.Diff}
 }
 
 func applyPatchFiles(root *os.Root, files []workerFileChange, replace func(*os.Root, workerFileChange, *[]string) error) (error, error) {

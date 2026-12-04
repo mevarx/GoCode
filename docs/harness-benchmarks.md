@@ -26,11 +26,12 @@ Pin the checkout containing the fixtures to reproduce their inputs. Each fixture
 | Structured worker results | `internal/agent:TestWorkerResultContractValidation`, `TestWorkerInvalidStructuredResultPreservesPatch`, `cmd/perrin:TestHeadlessWorkerStructuredResults` | Verify parsed results, typed failures, ordered outcomes in a mixed batch, and patch review after a failed report. |
 | Restricted worker execution | `internal/tools:TestRestrictedWorkspaceRunnerIsolation`, `TestRestrictedWorkspaceRunnerCancelsDescendants`, `internal/agent:TestRestrictedWorkerShellAndVerification` | Check workspace writes, separation from the host environment and network namespace, and descendant cleanup. Verify worker and combined parent commands use the same policy. |
 | Live worker controls | `cmd/perrin:TestHeadlessLiveWorkerControls` | Steer one live worker, reject a stale attempt ID, and cancel a sibling after an isolated write. Check the parent turn, preserved patch, and durable control records. |
+| Cross-file Go symbol rename | `internal/agent:TestGoSemanticWorkflow`, `TestGoSemanticWithGopls` | Verify exact file bytes, workspace locations, stale approval rejection, journal entries, and index preservation. The gopls variant runs when the server is on PATH. |
 | Review and approval from a client | `cmd/perrin:TestHeadlessWorkerPatchReviewAndApply` | The client receives a diff, a denied approval preserves the file, and an allowed approval writes the expected bytes. |
 
 The same-file fixture measured **0 of 2 verified completions** before three-way merging, with no observed integrity failures. The second approval was rejected in both orders at `01b9c2dcd4e4477a451b49d44d5f8eef85045d81`. The fixture now requires **2 of 2 verified completions** and checks that the second approval shows the diff against the current parent.
 
-Cross-file semantic rename and flaky-verification recovery are planned scenarios. Add them when they have independently verifiable fixtures.
+Flaky-verification recovery remains a planned scenario.
 
 ## Duplicate-handler benchmark
 

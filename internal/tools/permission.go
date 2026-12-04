@@ -130,6 +130,7 @@ type PromptObserver interface {
 // ApprovalPrompt is the full presentation payload handed to OnPresentPrompt.
 // Danger is empty for non-dangerous calls, otherwise the classifier reason.
 type ApprovalPrompt struct {
+	SingleUse       bool
 	TrustedReadOnly []string
 	ID              string
 	ToolName        string

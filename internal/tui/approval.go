@@ -7,6 +7,7 @@ import (
 )
 
 type ApprovalRequest struct {
+	SingleUse       bool
 	TrustedReadOnly []string
 	ToolName        string
 	Args            json.RawMessage
@@ -68,6 +69,7 @@ func (b *ApprovalBridge) RequestApprovalPrompt(p tools.ApprovalPrompt) (tools.Ap
 	choiceCh := make(chan tools.ApprovalChoice, 1)
 	b.RequestCh <- ApprovalRequest{
 		TrustedReadOnly: p.TrustedReadOnly,
+		SingleUse:       p.SingleUse,
 		ToolName:        p.ToolName,
 		Args:            p.Args,
 		Preview:         p.Preview,

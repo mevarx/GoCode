@@ -86,6 +86,7 @@ func Run(
 	// Nil means no hooks configured: zero overhead.
 	engine.Hooks = hookRunner
 	engine.WorkerSettings = workers
+	engine.RegisterGoSemanticTools()
 	engine.SetOrchestration(orchestration)
 
 	// /commit reuses tool-approval modal so user sees the prompt.

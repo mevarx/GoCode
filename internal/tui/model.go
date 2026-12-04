@@ -823,7 +823,7 @@ func (m Model) updateApproval(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 	case actApprovalReject:
 		return m.resolveApproval(tools.ApprovalDeny, "✗ Denied", RoleError)
 	case actApprovalGrant:
-		if m.approvalReq.ToolName == "/commit" {
+		if m.approvalReq.SingleUse || m.approvalReq.ToolName == "/commit" {
 			return m, nil
 		}
 		if m.sessionGrants == nil {
@@ -1852,7 +1852,11 @@ func (m *Model) approvalPage() (view string, page, last int) {
 		help += " · t split · f fullscreen"
 	}
 	if req.ToolName != "/commit" {
-		help += "\na allow exact request this session · r read-only turn"
+		help += "\n"
+		if !req.SingleUse {
+			help += "a allow exact request this session · "
+		}
+		help += "r read-only turn"
 	}
 	if inner < 35 || m.height < 14 {
 		buttons = "y Approve / n Deny"

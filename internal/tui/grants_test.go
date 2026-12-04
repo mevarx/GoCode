@@ -67,6 +67,42 @@ func TestApprovalModalAllowExactKey(t *testing.T) {
 	}
 }
 
+func TestApprovalModalSingleUseDiff(t *testing.T) {
+	m := newTestModel(nil)
+	updated, _ := m.Update(tea.WindowSizeMsg{Width: 90, Height: 24})
+	m = updated.(Model)
+	choiceCh := make(chan tools.ApprovalChoice, 1)
+	m.overlays.push(overlayApproval)
+	m.approvalReq = ApprovalRequest{
+		SingleUse: true,
+		ToolName:  "go_rename",
+		Preview:   "Rename Count to Total\n@@ -1 +1 @@\n-func Count() {}\n+func Total() {}",
+		ChoiceCh:  choiceCh,
+	}
+	view := stripANSI(m.View().Content)
+	if strings.Contains(view, "allow exact request this session") || !strings.Contains(view, "+func Total()") {
+		t.Fatalf("unexpected one-time approval modal:\n%s", view)
+	}
+	updated, _ = m.Update(tea.KeyPressMsg{Code: 'a'})
+	m = updated.(Model)
+	if !m.overlays.has(overlayApproval) || len(m.sessionGrants) != 0 {
+		t.Fatal("the exact-grant key changed a one-time approval")
+	}
+	updated, _ = m.Update(tea.KeyPressMsg{Code: 'y'})
+	m = updated.(Model)
+	if m.overlays.has(overlayApproval) {
+		t.Fatal("modal stayed open after approval")
+	}
+	select {
+	case choice := <-choiceCh:
+		if choice != tools.ApprovalOnce {
+			t.Fatalf("choice = %v, want ApprovalOnce", choice)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("engine did not receive approval")
+	}
+}
+
 // TestApprovalModalReadOnlyKey checks that "r" sends the per-turn read-only
 // choice instead of a plain approval.
 func TestApprovalModalReadOnlyKey(t *testing.T) {
