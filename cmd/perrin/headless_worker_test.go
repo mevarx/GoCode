@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -41,6 +42,14 @@ func TestHeadlessWorkerPatchReviewAndApply(t *testing.T) {
 			t.Fatalf("git %v: %v %s", args, err, out)
 		}
 	}
+	if err := os.WriteFile(filepath.Join(loop.WorkspaceRoot, ".gitignore"), []byte("verify-attempts\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	loop.VerifyCommand = "if test -f verify-attempts; then exit 0; fi; : >verify-attempts; echo initial-failure; exit 7"
+	if runtime.GOOS == "windows" {
+		loop.VerifyCommand = "if exist verify-attempts (exit /b 0) else (type nul>verify-attempts & echo initial-failure & exit /b 7)"
+	}
+	loop.VerifyRetryOnFailure = true
 	loop.WorkerSettings.Isolated = true
 	loop.SetOrchestration(agent.OrchestrationConfig{Enabled: true})
 	var out bytes.Buffer
@@ -56,6 +65,21 @@ func TestHeadlessWorkerPatchReviewAndApply(t *testing.T) {
 		}
 		return decodeHeadlessRecords(t, out.String())
 	}
+	checkRetry := func(raw any) {
+		t.Helper()
+		evidence, ok := raw.(map[string]any)
+		if !ok || evidence["status"] != string(agent.VerifyPassedAfterRetry) {
+			t.Fatalf("headless verification result: %+v", raw)
+		}
+		attempts, ok := evidence["attempts"].([]any)
+		if !ok || len(attempts) != 2 {
+			t.Fatalf("headless verification attempts: %+v", evidence)
+		}
+		first, ok := attempts[0].(map[string]any)
+		if !ok || first["status"] != string(agent.VerifyFailed) || first["output"] != "initial-failure" {
+			t.Fatalf("headless initial verification failure: %+v", attempts[0])
+		}
+	}
 	var patchID, workerID, attemptID string
 	records := run("Delegate this edit.")
 	for _, rec := range records {
@@ -70,6 +94,11 @@ func TestHeadlessWorkerPatchReviewAndApply(t *testing.T) {
 		if !ok || worker["final"] != "Review this change." || worker["status"] != "done" {
 			t.Fatalf("wrong terminal result: %+v", rows[0])
 		}
+		verification, ok := worker["verification"].([]any)
+		if !ok || len(verification) != 1 {
+			t.Fatalf("worker verification missing: %+v", worker)
+		}
+		checkRetry(verification[0])
 		patchID, _ = worker["patch_id"].(string)
 		workerID, _ = worker["id"].(string)
 		attemptID, _ = worker["attempt_id"].(string)
@@ -97,7 +126,16 @@ func TestHeadlessWorkerPatchReviewAndApply(t *testing.T) {
 	run("/worker accept " + patchID)
 	checkFile("before\n")
 	loop.Approval.SetPermissions(policy.AutoApprove, nil)
-	run("/worker accept " + patchID)
+	verifiedParent := false
+	for _, rec := range run("/worker accept " + patchID) {
+		if rec["type"] == "notice" && rec["verification"] != nil {
+			checkRetry(rec["verification"])
+			verifiedParent = true
+		}
+	}
+	if !verifiedParent {
+		t.Fatal("parent verification notice missing")
+	}
 	checkFile("after\n")
 	found := false
 	for _, rec := range run("/worker history " + workerID) {

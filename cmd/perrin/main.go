@@ -502,6 +502,7 @@ func runAgent(cmd *cobra.Command, args []string) error {
 	loop.Scratchpad = scratchpadStore
 	loop.VerifyCommand = verifyCommand
 	loop.VerifyTimeout = verifyTimeout
+	loop.VerifyRetryOnFailure = cfg.Tools.VerifyRetryOnFailure
 	// tool hooks fire in every mode; headless skips TURN hooks only
 	// (NonInteractive parity). The TUI path installs the same runner below.
 	loop.Hooks = hookRunner
@@ -532,7 +533,7 @@ func runAgent(cmd *cobra.Command, args []string) error {
 				sidebar.SessionTitle = rec.Title
 			}
 		}
-		return tui.Run(ctx, providerRegistry, sess, toolRegistry, approval, version, workspaceRoot, guardCfg, cfg.Tools.MaxContextTokens, cfg.Context.AutoCompact, cfg.Context.KeepRecentTokens, planStore, scratchpadStore, verifyCommand, verifyTimeout, motion, theme, sidebar, hookRunner, workers, orchestration)
+		return tui.Run(ctx, providerRegistry, sess, toolRegistry, approval, version, workspaceRoot, guardCfg, cfg.Tools.MaxContextTokens, cfg.Context.AutoCompact, cfg.Context.KeepRecentTokens, planStore, scratchpadStore, verifyCommand, verifyTimeout, cfg.Tools.VerifyRetryOnFailure, motion, theme, sidebar, hookRunner, workers, orchestration)
 	}
 
 	return loop.Run(ctx)

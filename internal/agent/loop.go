@@ -151,7 +151,7 @@ const maxDisplayedToolOutput = 2000
 // the notice and in the message handed back to the model.
 const maxVerifyOutput = 8 * 1024
 
-// DefaultVerifyTimeout bounds one auto-verify run when VerifyTimeout is unset.
+// DefaultVerifyTimeout bounds an auto-verify cycle when VerifyTimeout is unset.
 const DefaultVerifyTimeout = 120 * time.Second
 
 // readOnlyToolNames are built-in tools that never modify the workspace, so a
@@ -198,13 +198,15 @@ type AgentLoop struct {
 	// scratchpad tool. Its content is mirrored into the session and rendered
 	// into the system prompt after each successful write.
 	Scratchpad *tools.ScratchpadStore
-	// VerifyCommand, when non-empty, runs once after any provider round that
+	// VerifyCommand, when non-empty, runs after any provider round that
 	// executed a mutating tool. The user configured it explicitly, so it runs
 	// without the approval gate, like shell_exec.
 	VerifyCommand string
-	// VerifyTimeout bounds each VerifyCommand run; zero or negative means
+	// VerifyTimeout bounds a verification cycle including any retry. Zero or negative means
 	// DefaultVerifyTimeout.
 	VerifyTimeout time.Duration
+	// VerifyRetryOnFailure permits one retry after a known nonzero exit.
+	VerifyRetryOnFailure bool
 	// GuardConfig carries the per-turn tool limits. Shared with the TUI path
 	// so both loops stop under the same conditions.
 	GuardConfig LoopGuardConfig
@@ -842,7 +844,7 @@ func (a *AgentLoop) keepPartialAssistant(content string, toolCalls []provider.To
 }
 
 // handleToolCallsWithVerify executes a round's calls and runs the configured
-// verify command at most once if any executed tool can mutate the workspace.
+// verification cycle if any executed tool can mutate the workspace.
 func (a *AgentLoop) handleToolCallsWithVerify(ctx context.Context, toolCalls []provider.ToolCall, m *turnMetrics) error {
 	mutated, err := a.executeToolRound(ctx, toolCalls, m)
 	if err == nil && mutated {

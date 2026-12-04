@@ -193,12 +193,14 @@ type ToolsConfig struct {
 	// MaxContextTokens overrides the per-model context window; zero or
 	// negative derives the budget from the active model's window (80%).
 	MaxContextTokens int `toml:"max_context_tokens"`
-	// VerifyCommand, when set, is run once after any provider round that
+	// VerifyCommand, when set, is run after any provider round that
 	// executed a tool able to modify the workspace. Empty disables auto-verify.
 	VerifyCommand string `toml:"verify_command"`
-	// VerifyTimeoutSeconds bounds one auto-verify run. Zero or negative uses
-	// 120 seconds; it is only consulted when VerifyCommand is set.
+	// VerifyTimeoutSeconds bounds the initial attempt and optional retry together.
+	// Zero or negative uses 120 seconds.
 	VerifyTimeoutSeconds int `toml:"verify_timeout_seconds"`
+	// VerifyRetryOnFailure permits one retry after a known nonzero exit.
+	VerifyRetryOnFailure bool `toml:"verify_retry_on_failure,omitempty"`
 }
 
 type ShellConfig struct {

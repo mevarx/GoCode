@@ -648,7 +648,12 @@ func (m *Model) renderSubagentInspector(width, height int) string {
 			bodyLines = append(bodyLines, fmt.Sprintf("Review %d changed files with /worker show %s", len(sv.result.ChangedPaths), sv.result.PatchID))
 		}
 		if checks := sv.result.Verification; len(checks) > 0 {
-			bodyLines = append(bodyLines, "Verification: "+string(checks[len(checks)-1].Status))
+			check := checks[len(checks)-1]
+			label := "Verification: " + check.Status.Label()
+			if len(check.Attempts) > 1 {
+				label += fmt.Sprintf(" (%d attempts)", len(check.Attempts))
+			}
+			bodyLines = append(bodyLines, label)
 		}
 	} else if out == "" {
 		out = sv.summary

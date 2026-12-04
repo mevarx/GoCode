@@ -72,6 +72,26 @@ func TestConfig_SaveAndLoad(t *testing.T) {
 	}
 }
 
+func TestConfig_VerificationRetryOptIn(t *testing.T) {
+	cfg := DefaultConfig()
+	if cfg.Tools.VerifyRetryOnFailure {
+		t.Fatal("verification retries must be off by default")
+	}
+	path := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(path, []byte("[tools]\nverify_retry_on_failure = true\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		loaded, err := LoadFromPath(path)
+		if err != nil || !loaded.Tools.VerifyRetryOnFailure {
+			t.Fatalf("verification retry missing: %+v, %v", loaded.Tools, err)
+		}
+		if err := SaveToPath(loaded, path); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // The loop-guard keys were added in v0.5.0 and consumed by both UI paths. They
 // must survive a save/load round-trip or a user's limits are silently ignored.
 func TestConfig_LoopGuardKeysRoundTrip(t *testing.T) {
