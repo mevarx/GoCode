@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -120,12 +121,29 @@ func (a *AgentLoop) collectGoEditDiagnostics(ctx context.Context, edited map[str
 	}
 	stdout, stderr := &cappedBuffer{limit: maxVerifyOutput}, &cappedBuffer{limit: 2048}
 	env := append(goSemanticEnv(workFile), "CGO_ENABLED=0")
+	if os.Getenv("GOCACHE") == "" {
+		if _, err := os.UserCacheDir(); err != nil {
+			env = append(env, "GOCACHE="+filepath.Join(resolvedRoot, ".perrin-go-build"))
+		}
+	}
+	if _, err := os.UserConfigDir(); err != nil {
+		env = append(env, "XDG_CONFIG_HOME="+filepath.Join(resolvedRoot, ".perrin-gopls-config"))
+	}
 	err = tools.RunWorkspaceProgram(ctx, resolvedRoot, binary, args, env, stdout, stderr)
+	stderrText := strings.TrimSpace(stderr.String())
 	if err != nil {
+		if stderrText != "" {
+			first, _, _ := strings.Cut(stderrText, "\n")
+			return nil, fmt.Errorf("gopls check could not finish: %w: %s", err, first)
+		}
 		return nil, fmt.Errorf("gopls check could not finish: %w", err)
 	}
 	diagnostics, err := parseGoEditDiagnostics(stdout.String(), resolvedRoot, paths)
-	if len(diagnostics) == 0 && (stdout.truncated || strings.TrimSpace(stderr.String()) != "") {
+	if len(diagnostics) == 0 && stderrText != "" {
+		first, _, _ := strings.Cut(stderrText, "\n")
+		return nil, fmt.Errorf("gopls check did not return a complete result: %s", first)
+	}
+	if len(diagnostics) == 0 && stdout.truncated {
 		return nil, errors.New("gopls check did not return a complete result")
 	}
 	return diagnostics, err
@@ -162,14 +180,16 @@ func parseGoEditDiagnostics(stdout, root string, paths []string) ([]Verification
 		column, _ := strconv.Atoi(parts[3])
 		message, _ := tools.RedactToolOutput(parts[4])
 		reports = append(reports, VerificationDiagnostic{Path: filepath.ToSlash(path), Line: row, Column: column, Message: message})
-		if len(reports) == maxGoEditReports {
-			break
-		}
 	}
 	if len(reports) == 0 && unrecognized {
 		return nil, errors.New("gopls check returned no usable diagnostics")
 	}
-	return reports, nil
+	slices.SortFunc(reports, func(a, b VerificationDiagnostic) int {
+		return cmp.Or(cmp.Compare(a.Path, b.Path), cmp.Compare(a.Line, b.Line),
+			cmp.Compare(a.Column, b.Column), cmp.Compare(a.Message, b.Message))
+	})
+	reports = slices.Compact(reports)
+	return reports[:min(len(reports), maxGoEditReports)], nil
 }
 
 // Validate paths in the module manifests before starting Go tooling. The

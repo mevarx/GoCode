@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -88,6 +89,12 @@ func TestGoEditDiagnosticsLeavesTimeToRepair(t *testing.T) {
 func TestGoEditDiagnosticsWithGopls(t *testing.T) {
 	if _, err := exec.LookPath("gopls"); err != nil {
 		t.Skip("gopls is not on PATH")
+	}
+	if runtime.GOOS == "linux" {
+		t.Setenv("HOME", "")
+		t.Setenv("GOCACHE", "")
+		t.Setenv("XDG_CACHE_HOME", t.TempDir())
+		t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	}
 	root := workerTestRepo(t, map[string]string{
 		"go.mod": goSemanticModule, "display.go": "package fixture\nfunc Display(s string) string { return strings.TrimSpace(s) }\n",

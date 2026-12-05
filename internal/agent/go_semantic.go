@@ -271,7 +271,7 @@ func goSemanticEnv(workFile string) []string {
 	// Start with the base process environment and opt in to standard Go
 	// cache paths. This keeps provider credentials and Go flag overrides out.
 	env := tools.ScrubbedEnv([]string{"*"})
-	for _, key := range []string{"GOPATH", "GOCACHE", "GOMODCACHE"} {
+	for _, key := range []string{"GOPATH", "GOCACHE", "GOMODCACHE", "XDG_CACHE_HOME", "XDG_CONFIG_HOME"} {
 		if value := os.Getenv(key); value != "" {
 			env = append(env, key+"="+value)
 		}
