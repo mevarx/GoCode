@@ -732,12 +732,16 @@ func (a *AgentLoop) streamResponseGuarded(ctx context.Context, guard *LoopGuard,
 		// Per-call argument buffers for the delta preview, keyed by call id.
 		toolArgBufs := make(map[string]*strings.Builder)
 
+		var roundDone <-chan struct{}
+		if !m.finalizeAt.IsZero() {
+			roundDone = roundCtx.Done()
+		}
 		var streamErr error
 	readStream:
 		for {
 			var chunk provider.StreamChunk
 			select {
-			case <-roundCtx.Done():
+			case <-roundDone:
 				break readStream
 			case next, ok := <-ch:
 				if !ok {
