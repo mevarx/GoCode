@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -22,6 +23,7 @@ import (
 type headlessScriptProvider struct {
 	mu      sync.Mutex
 	scripts [][]provider.StreamChunk
+	specs   [][]provider.ToolSpec
 }
 
 func (p *headlessScriptProvider) Name() string { return "headless-script" }
@@ -30,8 +32,9 @@ func (p *headlessScriptProvider) Models(context.Context) ([]string, error) {
 	return []string{"test-model"}, nil
 }
 
-func (p *headlessScriptProvider) Stream(context.Context, string, []provider.Message, []provider.ToolSpec) (<-chan provider.StreamChunk, error) {
+func (p *headlessScriptProvider) Stream(_ context.Context, _ string, _ []provider.Message, specs []provider.ToolSpec) (<-chan provider.StreamChunk, error) {
 	p.mu.Lock()
+	p.specs = append(p.specs, slices.Clone(specs))
 	var chunks []provider.StreamChunk
 	if len(p.scripts) > 0 {
 		chunks = p.scripts[0]
@@ -307,6 +310,48 @@ func TestRunHeadlessPolicyDeniesNonAllowlistedTool(t *testing.T) {
 	if !denied {
 		t.Error("denial result was not recorded in history")
 	}
+}
+
+func TestRunHeadlessHidesExplicitlyDeniedTools(t *testing.T) {
+	read := &headlessFakeTool{name: "file_read", requires: true, output: "file body"}
+	write := &headlessFakeTool{name: "file_write", requires: true}
+	symbol := &headlessFakeTool{name: "go_symbol"}
+	p := &headlessScriptProvider{scripts: [][]provider.StreamChunk{
+		{{ToolCalls: []provider.ToolCall{
+			{ID: "go", Name: "go_symbol", Args: json.RawMessage(`{}`)},
+			{ID: "read", Name: "file_read", Args: json.RawMessage(`{"path":"a.go"}`)},
+		}}},
+	}}
+	policy := headlessPolicy{AutoApprove: []string{"file_read", "go_symbol"}, Deny: []string{"go_symbol"}}
+	loop := newHeadlessLoop(t, p, newHeadlessApprovalGate(policy), read, write, symbol)
+
+	var out bytes.Buffer
+	if err := runHeadless(t.Context(), strings.NewReader(`{"type":"user","text":"read the file"}`+"\n"), &out, loop); err != nil {
+		t.Fatal(err)
+	}
+	if len(p.specs) != 2 {
+		t.Fatalf("got %d provider requests, want 2", len(p.specs))
+	}
+	for i, specs := range p.specs {
+		names := make([]string, 0, len(specs))
+		for _, spec := range specs {
+			names = append(names, spec.Name)
+		}
+		slices.Sort(names)
+		if !slices.Equal(names, []string{"file_read", "file_write"}) {
+			t.Errorf("request %d advertised %v", i+1, names)
+		}
+	}
+	if len(read.executedArgs()) != 1 || len(symbol.executedArgs()) != 0 {
+		t.Fatal("execution gate did not enforce headless policy")
+	}
+	for _, record := range decodeHeadlessRecords(t, out.String()) {
+		if record["type"] == "tool_result" && record["tool"] == "go_symbol" &&
+			record["is_error"] == true && strings.Contains(record["text"].(string), "denied by permissions configuration") {
+			return
+		}
+	}
+	t.Fatal("provider-requested denied tool did not receive the permission error")
 }
 
 // A tool omitted from the policy never prompts: headless has no human, so the

@@ -164,7 +164,7 @@ because custom configuration is checked first.
 | Key | Type | Default | Added | Meaning |
 | :-- | :-- | :-- | :-- | :-- |
 | `auto_approve` | list of strings | `["file_read"]` | v0.7.5 | Tools that run without a prompt. `deny` always wins over this list. |
-| `deny` | list of strings | `[]` | v0.7.5 | Tools that are permanently blocked. A denied call returns an error result and never executes. Unconditional in every mode, and it outranks hook allows and session grants. |
+| `deny` | list of strings | `[]` | v0.7.5 | Tools omitted from the model’s tool list and blocked from execution. A call to a denied tool returns an error result. Unconditional in every mode, and it outranks hook allows and session grants. |
 | `sensitive_patterns` | list of strings | `[]` | v0.7.5 | Extra file patterns hidden from the file tools and MCP, on top of the built-in sensitive set (`.env*`, SSH keys, `*.pem`, `*.key`, cloud credential files, token files, kubeconfigs). Matched by basename, glob and path suffix. |
 | `mode` | string | `"normal"` | v0.8.0 | Prompt policy: `normal` prompts for approval-gated calls; `yolo` skips prompts for non-dangerous calls and **refuses dangerous calls without asking**. Validated at load (anything else is an error). `--yolo` overrides it for one run. The deny-list and redaction stay unconditional in every mode; a nothing-blocked `sysadmin` mode is deliberately not offered. |
 | `dangerous_tools` | list of strings | `[]` | v0.8.0 | Tool names always classified dangerous, on top of the built-in classifier rules (`internal/tools/danger.go`). In `yolo` mode these calls are refused; in `normal` mode the prompt shows the danger warning. |

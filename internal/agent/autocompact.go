@@ -141,10 +141,10 @@ const maxOverflowRecoveries = 1
 // rejection by compacting and retrying the same round. Any other failure is
 // returned as a stream error. The second overflow falls back to the existing
 // truncation path with an explicit notice rather than silently dropping turns.
-func (a *AgentLoop) openStream(ctx context.Context, p provider.Provider, model string, specs []provider.ToolSpec, history []provider.Message, m *turnMetrics) (<-chan provider.StreamChunk, error) {
+func (a *AgentLoop) openStream(ctx context.Context, p provider.Provider, model string, history []provider.Message, m *turnMetrics) (<-chan provider.StreamChunk, error) {
 	recoveries := 0
 	for {
-		ch, err := p.Stream(ctx, model, history, specs)
+		ch, err := p.Stream(ctx, model, history, a.toolSpecsAsProvider())
 		if err == nil {
 			return ch, nil
 		}
