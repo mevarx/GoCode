@@ -311,7 +311,11 @@ def harness_command(name, executable, state, endpoint, prompt, perrin_turn_timeo
         if perrin_focused_edits:
             focus.append("--headless-edit")
             for path in dict.fromkeys(re.findall(r"(?<![\w./-])[\w./-]+\.go\b", prompt)):
-                focus.extend(["--headless-context-file", path])
+                focus.extend(["--headless-context-file", path, "--headless-require-edit", path])
+            for caller, path, callee in re.findall(
+                r"\b([A-Za-z_][\w]*) in ([\w./-]+\.go) should [^!?.]+? by using ([A-Za-z_][\w]*)", prompt,
+            ):
+                focus.extend(["--headless-require-go-call", f"{path}:{caller}:{callee}"])
         return [
             executable, *deadline, *focus, "--headless", "--new", "--config", str(config),
             "--policy", str(policy), "--provider", "benchmark", "--model", MODEL,

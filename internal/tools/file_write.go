@@ -134,9 +134,10 @@ func (f *FileWriteTool) Execute(ctx context.Context, args json.RawMessage) (Resu
 	}
 
 	return Result{
-		Output:     fmt.Sprintf("Successfully wrote %d bytes to %s", len(a.Content), path),
-		Diff:       diff,
-		EditedPath: path,
+		Output:       fmt.Sprintf("Successfully wrote %d bytes to %s", len(a.Content), path),
+		Diff:         diff,
+		EditedPath:   path,
+		EditedSource: captureEditedSource(ctx, a.Content),
 	}, nil
 }
 

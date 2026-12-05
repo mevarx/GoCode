@@ -30,6 +30,20 @@ type FileChange struct {
 }
 
 type mutationRecorderKey struct{}
+type editedSourceKey struct{}
+
+// WithEditedSource lets a focused edit check inspect the bytes the file tool
+// just wrote, without a second read of the workspace.
+func WithEditedSource(ctx context.Context) context.Context {
+	return context.WithValue(ctx, editedSourceKey{}, true)
+}
+
+func captureEditedSource(ctx context.Context, content string) string {
+	if ctx.Value(editedSourceKey{}) == true {
+		return content
+	}
+	return ""
+}
 
 // MutationRecorder commits an intent and returns the function that settles it.
 // Callers start recording after validation and before the first side effect.
