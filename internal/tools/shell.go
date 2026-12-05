@@ -181,6 +181,16 @@ func RunWorkspaceCommand(ctx context.Context, root, command string, scrub []stri
 	return runWorkspaceProcess(ctx, cmd, stdout, stderr)
 }
 
+// RunWorkspaceProgram runs a fixed executable and arguments without a shell.
+func RunWorkspaceProgram(ctx context.Context, root, executable string, args, env []string, stdout, stderr io.Writer) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	cmd := exec.Command(executable, args...)
+	cmd.Dir, cmd.Env = root, env
+	return runWorkspaceProcess(ctx, cmd, stdout, stderr)
+}
+
 func runWorkspaceProcess(ctx context.Context, cmd *exec.Cmd, stdout, stderr io.Writer) error {
 	configureShellProcess(cmd)
 	cmd.WaitDelay = waitDelayGrace

@@ -194,8 +194,10 @@ type ToolsConfig struct {
 	// negative derives the budget from the active model's window (80%).
 	MaxContextTokens int `toml:"max_context_tokens"`
 	// VerifyCommand, when set, is run after any provider round that
-	// executed a tool able to modify the workspace. Empty disables auto-verify.
+	// executed a tool able to modify the workspace.
 	VerifyCommand string `toml:"verify_command"`
+	// GoEditDiagnostics checks edited Go files when no VerifyCommand is set.
+	GoEditDiagnostics bool `toml:"go_edit_diagnostics,omitempty"`
 	// VerifyTimeoutSeconds bounds the initial attempt and optional retry together.
 	// Zero or negative uses 120 seconds.
 	VerifyTimeoutSeconds int `toml:"verify_timeout_seconds"`
