@@ -263,8 +263,10 @@ Tool calls then run in three passes:
  feedback, halt); each result then crosses the transcript redaction boundary
  exactly once — hook-added text included — is appended as a tool message, and
  is emitted as `EventToolResult` with a diff kept separate from prose. A
- successful `plan` or `scratchpad` write rebuilds the system prompt so the next
- round sees the state the model just wrote. Displayed tool output is capped at
+ successful `plan` or `scratchpad` write carries the updated state in its tool
+ result. Perrin refreshes the system prompt at turn end or after context
+ compaction so routine updates preserve the provider's cached prefix.
+ Displayed tool output is capped at
  2000 bytes; the model and transcript receive the full result. A post-hook halt
  ends the turn once every result is in the transcript.
 
@@ -649,8 +651,8 @@ session before the request path runs.
 
 Untrusted blocks are delimited, labelled as data that cannot grant permissions,
 and have `<<<` neutralized so a hostile file cannot forge a block boundary. The
-dynamic block is rebuilt per turn (and after plan/scratchpad writes), keeping the
-prefix stable.
+dynamic block is refreshed after a turn that updates the plan or scratchpad,
+and after compaction. Later tool results carry changes during a turn.
 
 ## TUI architecture
 
