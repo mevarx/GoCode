@@ -184,7 +184,7 @@ func BuildSystemPromptWithOptions(opts PromptOptions) string {
 
 	if plan != "" {
 		sb.WriteString("\n\n### Current Plan\n")
-		sb.WriteString("This checklist was written by the assistant with the plan tool. Keep it current as work progresses.\n")
+		sb.WriteString("This checklist was written by the assistant with the plan tool. Later plan tool results carry the current checklist.\n")
 		sb.WriteString(plan)
 	}
 

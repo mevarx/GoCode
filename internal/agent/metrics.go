@@ -49,6 +49,7 @@ type turnMetrics struct {
 	model        string
 	finalizeAt   time.Time
 	verification VerificationStatus
+	planChanged  bool
 	started      time.Time
 	cm           *ContextManager
 

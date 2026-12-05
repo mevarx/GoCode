@@ -377,7 +377,7 @@ func systemPromptOf(t *testing.T, loop *AgentLoop) string {
 	return ""
 }
 
-func TestPlanToolUpdateRefreshesSystemPrompt(t *testing.T) {
+func TestPlanToolUpdatePreservesPromptWithinTurn(t *testing.T) {
 	store := tools.NewPlanStore()
 	p := &verifyProvider{rounds: [][]provider.ToolCall{{
 		{ID: "p1", Name: "plan", Args: json.RawMessage(`{"items":[{"id":"1","text":"Ship it","status":"in_progress"}]}`)},
@@ -390,6 +390,8 @@ func TestPlanToolUpdateRefreshesSystemPrompt(t *testing.T) {
 	loop := NewAgentLoop(providerReg, NewSession("m"), toolReg, tools.NewApprovalGate())
 	loop.WorkspaceRoot = t.TempDir()
 	loop.Plan = store
+	loop.EnsureSystemPrompt()
+	initialPrompt := systemPromptOf(t, loop)
 
 	if err := loop.RunTurn(context.Background(), "go"); err != nil {
 		t.Fatalf("RunTurn returned error: %v", err)
@@ -398,18 +400,27 @@ func TestPlanToolUpdateRefreshesSystemPrompt(t *testing.T) {
 		t.Fatalf("plan tool did not execute: %d items", got)
 	}
 
-	var system string
+	var sawPlan bool
 	for _, msg := range p.lastHistory() {
-		if msg.Role == "system" {
-			system = msg.Content
+		if msg.Role == "system" && msg.Content != initialPrompt {
+			t.Fatal("plan update rewrote the system prompt during the turn")
+		}
+		if msg.Role == "tool" && msg.ToolCallID == "p1" && strings.Contains(msg.Content, "- [~] (1) Ship it") {
+			sawPlan = true
 		}
 	}
-	if !strings.Contains(system, "## Current Plan") {
-		t.Fatalf("next round's system prompt is missing the plan: %q", system)
+	if !sawPlan {
+		t.Fatal("next round did not receive the updated plan in tool history")
 	}
-	if !strings.Contains(system, "- [~] (1) Ship it") {
-		t.Fatalf("next round's system prompt is missing the rendered item: %q", system)
+	if err := loop.RunTurn(context.Background(), "continue"); err != nil {
+		t.Fatalf("second RunTurn returned error: %v", err)
 	}
+	for _, msg := range p.lastHistory() {
+		if msg.Role == "system" && strings.Contains(msg.Content, "### Current Plan") && strings.Contains(msg.Content, "- [~] (1) Ship it") {
+			return
+		}
+	}
+	t.Fatal("next turn's system prompt is missing the updated plan")
 }
 
 // The untrusted block delimiters and the marker neutralization are the

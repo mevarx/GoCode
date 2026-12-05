@@ -53,6 +53,8 @@ See the [single-model editing baseline](../benchmarks/live/results/2026-12-04.md
 
 The [Perrin headless deadline replay](../benchmarks/live/results/2026-12-05-headless-deadline.md) repeats the six Perrin trials from the 4B comparison with an internal turn deadline and stable tool schema ordering.
 
+The [Perrin plan-cache replay](../benchmarks/live/results/2026-12-05-plan-cache.md) measures prompt evaluation after plan updates and repeats those six trials under the same limits.
+
 Record one row per attempt. Keep the fixture manifest and exact prompts with the report.
 
 | Field | Record |
