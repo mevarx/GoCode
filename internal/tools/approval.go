@@ -273,6 +273,24 @@ func (g *ApprovalGate) IsDenied(toolName string) bool {
 	return g.deny[toolName]
 }
 
+// AdvertisedToolSpecs filters the model's tool list against one snapshot of the
+// deny list. The execution gate checks the current policy again for each call.
+func (g *ApprovalGate) AdvertisedToolSpecs(specs []ToolSpec) []ToolSpec {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+
+	if len(g.deny) == 0 {
+		return specs
+	}
+	visible := make([]ToolSpec, 0, len(specs))
+	for _, spec := range specs {
+		if !g.deny[spec.Name] {
+			visible = append(visible, spec)
+		}
+	}
+	return visible
+}
+
 // RequestApproval is the legacy yes/no entry point. It accepts the same keys
 // as the full prompt; a grant it records has the same session scope. Mode and
 // keyed grants apply here too, and the deny-list still outranks everything.

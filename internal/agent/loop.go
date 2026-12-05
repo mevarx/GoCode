@@ -395,6 +395,9 @@ func toolArgPreview(raw string) string {
 
 func (a *AgentLoop) toolSpecsAsProvider() []provider.ToolSpec {
 	toolSpecs := a.ToolRegistry.Specs()
+	if a.Approval != nil {
+		toolSpecs = a.Approval.AdvertisedToolSpecs(toolSpecs)
+	}
 	providerSpecs := make([]provider.ToolSpec, len(toolSpecs))
 	for i, ts := range toolSpecs {
 		providerSpecs[i] = provider.ToolSpec{
@@ -651,7 +654,6 @@ func (a *AgentLoop) streamResponseGuarded(ctx context.Context, guard *LoopGuard,
 				model = a.Orchestration.OrchestratorModel
 			}
 		}
-		providerToolSpecs := a.toolSpecsAsProvider()
 
 		// Resolve the budget each round so a /model switch takes effect on the
 		// next request instead of at startup only.
@@ -672,7 +674,7 @@ func (a *AgentLoop) streamResponseGuarded(ctx context.Context, guard *LoopGuard,
 		}
 		m.addPromptTokens(history)
 
-		ch, err := a.openStream(ctx, p, model, providerToolSpecs, history, m)
+		ch, err := a.openStream(ctx, p, model, history, m)
 		if err != nil {
 			return err
 		}

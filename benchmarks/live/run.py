@@ -436,11 +436,13 @@ def main():
         args.logs.mkdir(parents=True, exist_ok=True)
     schedule = [
         (name, fixture, attempt)
-        for name in harnesses for fixture in (args.fixture or FIXTURES) for attempt in range(1, args.attempts + 1)
+        for name in HARNESS_NAMES for fixture in (args.fixture or FIXTURES) for attempt in range(1, args.attempts + 1)
     ]
     random.Random(args.schedule_seed).shuffle(schedule)
     with args.output.open("x") as output:
         for order, (name, fixture, attempt) in enumerate(schedule, 1):
+            if name not in harnesses:
+                continue
             row = trial(args, work, check_cache, name, fixture, attempt, order)
             output.write(json.dumps(row, sort_keys=True) + "\n")
             output.flush()
