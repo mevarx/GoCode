@@ -96,7 +96,7 @@ perrin --provider ollama
 | `perrin --provider <p> --model <m>` | Override provider and model for this run |
 | `perrin --yolo` | Auto-approve safe calls; refuse dangerous calls |
 | `perrin --tui=false` | Plain terminal REPL |
-| `perrin --headless [--policy file]` | JSONL protocol on stdin/stdout |
+| `perrin --headless [--policy file] [--headless-turn-timeout d] [--headless-edit]` | JSONL protocol on stdin/stdout with optional policy, turn budget, and edit focus |
 | `perrin doctor` | Check provider reachability and config permissions |
 | `perrin provider add\|list\|remove` | Manage custom OpenAI-compatible endpoints |
 | `perrin mcp add\|list\|remove` | Manage stdio MCP servers |
@@ -175,6 +175,7 @@ Project context is loaded from `AGENTS.md`, `.perrin/AGENTS.md`, or `docs/AGENTS
 - [Hooks](docs/hooks.md) — 13 lifecycle events, stdin/stdout JSON wire, exit codes, security invariants
 - [Themes](docs/themes.md) — 8 built-in themes, 56-token palette, user JSON themes, `Ctrl+E` editor
 - [Security](docs/SECURITY.md) — threat model, path confinement, secret redaction, dependency posture
+- [Harness Benchmarks](docs/harness-benchmarks.md) — offline eval suite (`make eval`) and [live benchmarks](benchmarks/live/README.md)
 
 ---
 
