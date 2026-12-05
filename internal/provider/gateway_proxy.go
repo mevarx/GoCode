@@ -247,6 +247,14 @@ type openAIStreamChunk struct {
 }
 
 func (p *GatewayProxyProvider) Stream(ctx context.Context, model string, history []Message, tools []ToolSpec) (<-chan StreamChunk, error) {
+	return p.stream(ctx, model, history, tools, false)
+}
+
+func (p *GatewayProxyProvider) StreamFinal(ctx context.Context, model string, history []Message, tools []ToolSpec) (<-chan StreamChunk, error) {
+	return p.stream(ctx, model, history, tools, true)
+}
+
+func (p *GatewayProxyProvider) stream(ctx context.Context, model string, history []Message, tools []ToolSpec, final bool) (<-chan StreamChunk, error) {
 	baseURL := strings.TrimRight(p.snapshotCfg().BaseURL, "/")
 	url := baseURL + "/chat/completions"
 
@@ -258,6 +266,12 @@ func (p *GatewayProxyProvider) Stream(ctx context.Context, model string, history
 
 	if len(tools) > 0 {
 		payload["tools"] = buildOpenAITools(tools)
+		if final {
+			payload["tool_choice"] = "none"
+		}
+	}
+	if final {
+		payload["max_tokens"] = 96
 	}
 
 	if p.streamUsage {

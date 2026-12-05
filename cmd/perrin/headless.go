@@ -78,6 +78,8 @@ type headlessRecord struct {
 	Text         string                      `json:"text,omitempty"`
 	Tool         string                      `json:"tool,omitempty"`
 	Args         json.RawMessage             `json:"args,omitempty"`
+	Status       string                      `json:"status,omitempty"`
+	Progress     *agent.TurnProgress         `json:"progress,omitempty"`
 	Metrics      *headlessTurnMetrics        `json:"metrics,omitempty"`
 	Verification *agent.VerificationEvidence `json:"verification,omitempty"`
 }
@@ -233,6 +235,7 @@ func runHeadless(ctx context.Context, in io.Reader, out io.Writer, loop *agent.A
 
 	var stateMu sync.Mutex
 	var lastTurn *headlessTurnMetrics
+	var lastProgress *agent.TurnProgress
 	var endSeen chan struct{}
 	// settleEnds counts consumed settlement events (Cancelled turn ends).
 	// A settlement belongs to a dropped prompt, never to the running turn:
@@ -280,6 +283,7 @@ func runHeadless(ctx context.Context, in io.Reader, out io.Writer, loop *agent.A
 					settleEnds++
 				} else {
 					lastTurn = headlessMetrics(ev.Payload.Metrics)
+					lastProgress = ev.Payload.Progress
 					if endSeen != nil {
 						close(endSeen)
 						endSeen = nil
@@ -330,6 +334,7 @@ func runHeadless(ctx context.Context, in io.Reader, out io.Writer, loop *agent.A
 	startTurn := func(text string, seq uint64) {
 		stateMu.Lock()
 		lastTurn = nil
+		lastProgress = nil
 		endSeen = make(chan struct{})
 		seen := endSeen
 		baseSettles := settleEnds
@@ -367,21 +372,37 @@ func runHeadless(ctx context.Context, in io.Reader, out io.Writer, loop *agent.A
 				}
 			}
 			stateMu.Lock()
-			metrics := lastTurn
+			terminal := headlessRecord{Type: "turn_done", Metrics: lastTurn, Progress: lastProgress}
 			stateMu.Unlock()
+			if loop.TurnTimeout > 0 {
+				terminal.Status = "completed"
+				if !ran && strings.TrimSpace(text) != "" {
+					terminal.Status = "cancelled"
+				}
+			}
 			switch {
 			case err == nil:
-				_ = w.write(headlessRecord{Type: "turn_done", Metrics: metrics})
+				_ = w.write(terminal)
+				resCh <- headlessTurnResult{}
+			case errors.Is(err, agent.ErrTurnDeadline), errors.Is(err, agent.ErrTurnIncomplete):
+				terminal.Status = "timed_out"
+				if errors.Is(err, agent.ErrTurnIncomplete) {
+					terminal.Status = "incomplete"
+				}
+				_ = w.write(terminal)
 				resCh <- headlessTurnResult{}
 			case agent.IsExitRequest(err):
-				_ = w.write(headlessRecord{Type: "turn_done", Metrics: metrics})
+				_ = w.write(terminal)
 				resCh <- headlessTurnResult{exit: true}
 			case errors.Is(err, context.Canceled) && ctx.Err() == nil:
 				// user cancel: a clean terminal record, not a protocol
 				// failure — the driver keeps its per-prompt accounting and
 				// the session keeps serving. (A cancelled parent ctx is a
 				// shutdown and still falls through to the error path.)
-				_ = w.write(headlessRecord{Type: "turn_done", Metrics: metrics})
+				if loop.TurnTimeout > 0 {
+					terminal.Status = "cancelled"
+				}
+				_ = w.write(terminal)
 				resCh <- headlessTurnResult{}
 			default:
 				_ = w.write(headlessRecord{Type: "error", Text: err.Error()})
@@ -530,7 +551,11 @@ func runHeadless(ctx context.Context, in io.Reader, out io.Writer, loop *agent.A
 				// driver's per-prompt accounting never hangs; the running turn
 				// writes its own turn_done when it winds down.
 				for range loop.CancelTurns() {
-					_ = w.write(headlessRecord{Type: "turn_done"})
+					terminal := headlessRecord{Type: "turn_done"}
+					if loop.TurnTimeout > 0 {
+						terminal.Status = "cancelled"
+					}
+					_ = w.write(terminal)
 				}
 
 			case "exit":

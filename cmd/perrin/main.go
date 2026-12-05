@@ -36,20 +36,21 @@ var (
 )
 
 var (
-	flagProvider    string
-	flagModel       string
-	flagConfig      string
-	flagTUI         bool
-	flagVerbose     bool
-	flagNew         bool
-	flagSessionID   string
-	flagWorkdir     string
-	flagTail        int
-	flagFollow      bool
-	flagHeadless    bool
-	flagPolicy      string
-	flagYolo        bool
-	flagOrchestrate bool
+	flagProvider            string
+	flagModel               string
+	flagConfig              string
+	flagTUI                 bool
+	flagVerbose             bool
+	flagNew                 bool
+	flagSessionID           string
+	flagWorkdir             string
+	flagTail                int
+	flagFollow              bool
+	flagHeadless            bool
+	flagHeadlessTurnTimeout time.Duration
+	flagPolicy              string
+	flagYolo                bool
+	flagOrchestrate         bool
 )
 
 func main() {
@@ -71,6 +72,7 @@ func main() {
 	rootCmd.Flags().StringVar(&flagSessionID, "session", "", "Resume a specific session by ID")
 	rootCmd.Flags().BoolVar(&flagOrchestrate, "orchestrate", false, "Enable orchestration at startup")
 	rootCmd.Flags().BoolVar(&flagHeadless, "headless", false, "Drive the agent over a JSONL protocol on stdin/stdout (no TUI)")
+	rootCmd.Flags().DurationVar(&flagHeadlessTurnTimeout, "headless-turn-timeout", 0, "Wall-clock budget for each headless turn (0 disables)")
 	rootCmd.Flags().StringVar(&flagPolicy, "policy", "", "Approval policy JSON for headless mode: {\"auto_approve\":[...],\"deny\":[...]}")
 	rootCmd.Flags().BoolVar(&flagYolo, "yolo", false, "Yolo permission mode: skip prompts for non-dangerous calls; dangerous calls are refused (deny-list still applies)")
 	rootCmd.PersistentFlags().BoolVarP(&flagVerbose, "verbose", "v", false, "Enable debug logging")
@@ -223,6 +225,9 @@ func setupLogging(verbose bool) (cleanup func(), err error) {
 }
 
 func runAgent(cmd *cobra.Command, args []string) error {
+	if flagHeadlessTurnTimeout < 0 || (flagHeadlessTurnTimeout > 0 && !flagHeadless) {
+		return fmt.Errorf("--headless-turn-timeout requires headless mode and a nonnegative duration")
+	}
 	if err := config.EnsureDirs(); err != nil {
 		return fmt.Errorf("failed to create data dirs: %w", err)
 	}
@@ -516,6 +521,7 @@ func runAgent(cmd *cobra.Command, args []string) error {
 	// Headless wins over --tui: the default --tui=true must not open a TUI on a
 	// machine driven through the JSONL protocol.
 	if flagHeadless {
+		loop.TurnTimeout = flagHeadlessTurnTimeout
 		return runHeadless(ctx, os.Stdin, os.Stdout, loop)
 	}
 

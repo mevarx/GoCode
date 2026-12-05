@@ -45,10 +45,12 @@ func (tm TurnMetrics) ContextPercent() (float64, bool) {
 // file paths: names and counts are enough to explain a slow or expensive turn
 // without leaking data into logs.
 type turnMetrics struct {
-	provider string
-	model    string
-	started  time.Time
-	cm       *ContextManager
+	provider     string
+	model        string
+	finalizeAt   time.Time
+	verification VerificationStatus
+	started      time.Time
+	cm           *ContextManager
 
 	// Baselines make the counters global to the process but reported per turn.
 	retryBaseline      int64

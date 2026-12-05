@@ -337,7 +337,6 @@ func TestRunHeadlessHidesExplicitlyDeniedTools(t *testing.T) {
 		for _, spec := range specs {
 			names = append(names, spec.Name)
 		}
-		slices.Sort(names)
 		if !slices.Equal(names, []string{"file_read", "file_write"}) {
 			t.Errorf("request %d advertised %v", i+1, names)
 		}
@@ -352,6 +351,121 @@ func TestRunHeadlessHidesExplicitlyDeniedTools(t *testing.T) {
 		}
 	}
 	t.Fatal("provider-requested denied tool did not receive the permission error")
+}
+
+type headlessDeadlineProvider struct {
+	requests    int
+	stallFinal  bool
+	secondCtx   context.Context
+	finalTools  []provider.ToolSpec
+	finalPrompt string
+}
+
+func (p *headlessDeadlineProvider) Name() string { return "deadline-fixture" }
+func (p *headlessDeadlineProvider) Models(context.Context) ([]string, error) {
+	return []string{"fixture"}, nil
+}
+
+func (p *headlessDeadlineProvider) Stream(ctx context.Context, _ string, history []provider.Message, specs []provider.ToolSpec) (<-chan provider.StreamChunk, error) {
+	p.requests++
+	ch := make(chan provider.StreamChunk, 1)
+	switch p.requests {
+	case 1:
+		ch <- provider.StreamChunk{ToolCalls: []provider.ToolCall{{
+			ID: "patch", Name: "file_patch", Args: json.RawMessage(`{"path":"note.txt","find":"before","replace":"after"}`),
+		}}}
+	case 2:
+		p.secondCtx = ctx
+		return ch, nil // No more chunks arrive, even as the caller's context expires.
+	case 3:
+		p.finalTools = specs
+		p.finalPrompt = history[len(history)-1].Content
+		if p.stallFinal {
+			return ch, nil
+		}
+		ch <- provider.StreamChunk{Delta: "Updated note.txt.", FinishReason: "stop"}
+	default:
+		ch <- provider.StreamChunk{Delta: "Next turn."}
+	}
+	close(ch)
+	return ch, nil
+}
+
+func TestRunHeadlessDeadlineAfterPatch(t *testing.T) {
+	for _, tc := range []struct {
+		name, status, verification string
+		stallFinal                 bool
+	}{
+		{"bounded summary", "completed", "passed", false},
+		{"silent final provider", "timed_out", "skipped", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := &headlessDeadlineProvider{stallFinal: tc.stallFinal}
+			gate := newHeadlessApprovalGate(headlessPolicy{AutoApprove: []string{"file_patch"}})
+			loop := newHeadlessLoop(t, p, gate)
+			loop.TurnTimeout = 1500 * time.Millisecond
+			if !tc.stallFinal {
+				loop.VerifyCommand = "echo verified"
+			}
+			// Earlier writes, including to the same path, do not contaminate
+			// per-turn reporting or prevent seeing a new write to that path.
+			path := filepath.Join(loop.WorkspaceRoot, "note.txt")
+			if err := os.WriteFile(path, []byte("before"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			loop.Session.TrackModifiedFile(path)
+			loop.Session.TrackModifiedFile(filepath.Join(loop.WorkspaceRoot, "earlier.txt"))
+			if err := loop.ToolRegistry.Register(&tools.FilePatchTool{
+				WorkspaceRoot: loop.WorkspaceRoot,
+				OnModified:    loop.Session.TrackModifiedFile,
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			var out bytes.Buffer
+			input := strings.NewReader("{\"type\":\"user\",\"text\":\"Update note.txt\"}\n{\"type\":\"user\",\"text\":\"Continue\"}\n")
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			if err := runHeadless(ctx, input, &out, loop); err != nil {
+				t.Fatal(err)
+			}
+			if p.requests != 4 || p.secondCtx == nil || p.secondCtx.Err() != context.DeadlineExceeded ||
+				len(p.finalTools) != 0 || !strings.Contains(p.finalPrompt, "Time is nearly up") {
+				t.Fatalf("expected a reserved tool-free summary after the stalled request, got %d requests and %d final tools", p.requests, len(p.finalTools))
+			}
+			if got, err := os.ReadFile(path); err != nil || string(got) != "after" {
+				t.Fatalf("patch was not preserved: %q, %v", got, err)
+			}
+			var terminal []map[string]any
+			for _, record := range decodeHeadlessRecords(t, out.String()) {
+				if record["type"] == "turn_done" {
+					terminal = append(terminal, record)
+				}
+			}
+			if len(terminal) != 2 || terminal[0]["status"] != tc.status || terminal[1]["status"] != "completed" {
+				t.Fatalf("wrong terminal frames: %+v", terminal)
+			}
+			progress, ok := terminal[0]["progress"].(map[string]any)
+			if !ok || progress["verification_status"] != tc.verification ||
+				!slices.Equal(anyStrings(progress["modified_files"]), []string{"note.txt"}) || terminal[0]["metrics"] == nil {
+				t.Fatalf("expected patch and verification status: %+v", terminal[0])
+			}
+			progress, ok = terminal[1]["progress"].(map[string]any)
+			if !ok || len(anyStrings(progress["modified_files"])) != 0 || progress["verification_status"] != "skipped" {
+				t.Fatalf("unexpected progress in the next turn: %+v", terminal[1])
+			}
+		})
+	}
+}
+
+func anyStrings(value any) []string {
+	var result []string
+	rows, _ := value.([]any)
+	for _, row := range rows {
+		s, _ := row.(string)
+		result = append(result, s)
+	}
+	return result
 }
 
 // A tool omitted from the policy never prompts: headless has no human, so the

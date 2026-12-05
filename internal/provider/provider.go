@@ -88,6 +88,12 @@ type Provider interface {
 	Stream(ctx context.Context, model string, history []Message, tools []ToolSpec) (<-chan StreamChunk, error)
 }
 
+// FinalResponseStreamer lets providers request a short answer with tool execution
+// disabled while retaining the same advertised schemas for prompt caching.
+type FinalResponseStreamer interface {
+	StreamFinal(context.Context, string, []Message, []ToolSpec) (<-chan StreamChunk, error)
+}
+
 // ProviderMeta exposes local configuration metadata synchronously with zero network I/O.
 type ProviderMeta interface {
 	DefaultModel() string

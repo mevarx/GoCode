@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -121,7 +122,8 @@ type LoopEvent struct {
 	Err error
 	// Metrics carries the turn summary on EventTurnEnd; nil on every other
 	// kind, so a zero TurnMetrics is never mistaken for a measurement.
-	Metrics *TurnMetrics
+	Metrics  *TurnMetrics
+	Progress *TurnProgress
 	// PermissionRequest carries the prompt payload on EventPermissionRequest
 	// nil on every other kind.
 	PermissionRequest *pubsub.PermissionRequest
@@ -205,6 +207,8 @@ type AgentLoop struct {
 	// VerifyTimeout bounds a verification cycle including any retry. Zero or negative means
 	// DefaultVerifyTimeout.
 	VerifyTimeout time.Duration
+	// TurnTimeout is an opt-in wall budget for each admitted headless turn.
+	TurnTimeout time.Duration
 	// VerifyRetryOnFailure permits one retry after a known nonzero exit.
 	VerifyRetryOnFailure bool
 	// GuardConfig carries the per-turn tool limits. Shared with the TUI path
@@ -398,6 +402,8 @@ func (a *AgentLoop) toolSpecsAsProvider() []provider.ToolSpec {
 	if a.Approval != nil {
 		toolSpecs = a.Approval.AdvertisedToolSpecs(toolSpecs)
 	}
+	// Keep the schema prefix stable across rounds for provider prompt caches.
+	slices.SortFunc(toolSpecs, func(a, b tools.ToolSpec) int { return strings.Compare(a.Name, b.Name) })
 	providerSpecs := make([]provider.ToolSpec, len(toolSpecs))
 	for i, ts := range toolSpecs {
 		providerSpecs[i] = provider.ToolSpec{
@@ -488,6 +494,11 @@ func (a *AgentLoop) executeTurn(ctx context.Context, input string) (err error) {
 	// One record per turn, slash command or model turn: the profile must be
 	// measured from before the work so compaction and retry deltas are right.
 	m := newTurnMetrics(a)
+	if a.TurnTimeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = a.startTurnDeadline(ctx, m)
+		defer cancel()
+	}
 
 	// modelTurn marks a turn that reaches the provider stream. Only those
 	// turns fire turn hooks (only model turns fire them, which slash
@@ -502,6 +513,13 @@ func (a *AgentLoop) executeTurn(ctx context.Context, input string) (err error) {
 	// before it, which is the one case where the end is not the last event a
 	// front-end acts on.
 	defer func() {
+		var progress *TurnProgress
+		if !m.finalizeAt.IsZero() {
+			progress = a.turnProgress(m)
+			if context.Cause(ctx) == ErrTurnDeadline && (err == nil || errors.Is(err, context.DeadlineExceeded)) {
+				err = ErrTurnDeadline
+			}
+		}
 		// land every queued message before the end event so a cut-short
 		// turn loses nothing.
 		if a.Session != nil {
@@ -511,7 +529,7 @@ func (a *AgentLoop) executeTurn(ctx context.Context, input string) (err error) {
 			finishRun(err)
 		}
 		m.log()
-		a.emit(LoopEvent{Kind: EventTurnEnd, Err: err, Metrics: m.snapshot()})
+		a.emit(LoopEvent{Kind: EventTurnEnd, Err: err, Metrics: m.snapshot(), Progress: progress})
 		if modelTurn {
 			a.fireTurnEndHook(ctx, err)
 		}
@@ -602,6 +620,9 @@ func (a *AgentLoop) streamResponse(ctx context.Context, m *turnMetrics) error {
 	// the tool result already carries the halt wording, and the exit funnel
 	// fires TurnEnd, not StopFailure.
 	if errors.Is(err, errTurnHalted) {
+		if !m.finalizeAt.IsZero() {
+			return ErrTurnIncomplete
+		}
 		return nil
 	}
 	return err
@@ -661,7 +682,15 @@ func (a *AgentLoop) streamResponseGuarded(ctx context.Context, guard *LoopGuard,
 
 		// Pre-request maintenance: automatic compaction runs before Truncate,
 		// which stays the last resort and now reports what it dropped.
-		a.autoCompactNow(ctx, false)
+		reserve := !m.finalizeAt.IsZero() && a.Session.hasTurnEdits()
+		final := reserve && !time.Now().Before(m.finalizeAt)
+		roundCtx, stopRound := ctx, func() {}
+		if reserve && !final {
+			roundCtx, stopRound = context.WithDeadline(ctx, m.finalizeAt)
+		}
+		if !final {
+			a.autoCompactNow(roundCtx, false)
+		}
 
 		// Truncation happens here, once, for every UI.
 		history, droppedTurns := a.ContextManager.TruncateReport(a.Session.History())
@@ -672,10 +701,23 @@ func (a *AgentLoop) streamResponseGuarded(ctx context.Context, guard *LoopGuard,
 				Text: fmt.Sprintf("[Context limit: %d earlier turns were dropped without summarization.]", droppedTurns),
 			})
 		}
+		if final {
+			history = append(history, provider.Message{Role: "user", Content: deadlineSummary})
+		}
 		m.addPromptTokens(history)
 
-		ch, err := a.openStream(ctx, p, model, history, m)
+		var ch <-chan provider.StreamChunk
+		if final {
+			ch, err = a.openDeadlineSummary(roundCtx, p, model, history)
+		} else {
+			ch, err = a.openStream(roundCtx, p, model, history, m)
+		}
 		if err != nil {
+			reservedTime := reserve && !final && roundCtx.Err() == context.DeadlineExceeded && ctx.Err() == nil
+			stopRound()
+			if reservedTime {
+				continue
+			}
 			return err
 		}
 
@@ -690,9 +732,26 @@ func (a *AgentLoop) streamResponseGuarded(ctx context.Context, guard *LoopGuard,
 		// Per-call argument buffers for the delta preview, keyed by call id.
 		toolArgBufs := make(map[string]*strings.Builder)
 
-		for chunk := range ch {
+		var roundDone <-chan struct{}
+		if !m.finalizeAt.IsZero() {
+			roundDone = roundCtx.Done()
+		}
+		var streamErr error
+	readStream:
+		for {
+			var chunk provider.StreamChunk
+			select {
+			case <-roundDone:
+				break readStream
+			case next, ok := <-ch:
+				if !ok {
+					break readStream
+				}
+				chunk = next
+			}
 			if chunk.Err != nil {
-				return fmt.Errorf("stream chunk error: %w", chunk.Err)
+				streamErr = chunk.Err
+				break
 			}
 
 			if chunk.Usage != nil {
@@ -747,18 +806,22 @@ func (a *AgentLoop) streamResponseGuarded(ctx context.Context, guard *LoopGuard,
 				})
 			}
 
-			// Honor cancellation promptly, so Ctrl+C and Esc stop a turn
-			// instead of waiting for the provider to finish. Cancellation is
-			// cooperative: whatever streamed so far is kept.
-			if ctx.Err() != nil {
-				a.keepPartialAssistant(fullResponse.String(), toolCalls, fullReasoning.String())
-				return ctx.Err()
+			if roundCtx.Err() != nil {
+				break
 			}
 		}
 
-		if ctx.Err() != nil {
+		roundErr := roundCtx.Err()
+		stopRound()
+		if roundErr != nil {
 			a.keepPartialAssistant(fullResponse.String(), toolCalls, fullReasoning.String())
-			return ctx.Err()
+			if reserve && !final && roundErr == context.DeadlineExceeded && ctx.Err() == nil {
+				continue
+			}
+			return roundErr
+		}
+		if streamErr != nil {
+			return fmt.Errorf("stream chunk error: %w", streamErr)
 		}
 
 		// Usage is recorded only for a request that ran to completion: a
@@ -770,6 +833,12 @@ func (a *AgentLoop) streamResponseGuarded(ctx context.Context, guard *LoopGuard,
 		m.addCompletion(fullResponse.String(), fullReasoning.String())
 		if isTruncationFinish(finishReason) {
 			m.truncations++
+		}
+
+		if (final && len(toolCalls) > 0) || (!m.finalizeAt.IsZero() && len(toolCalls) == 0 &&
+			(strings.TrimSpace(fullResponse.String()) == "" || isTruncationFinish(finishReason))) {
+			a.keepPartialAssistant(fullResponse.String(), toolCalls, fullReasoning.String())
+			return ErrTurnIncomplete
 		}
 
 		// A truncated stream that produced no text is explained by the
@@ -801,7 +870,9 @@ func (a *AgentLoop) streamResponseGuarded(ctx context.Context, guard *LoopGuard,
 			}
 			// Post-turn maintenance: keep the window inside the compaction
 			// threshold before the next user message arrives.
-			a.autoCompactNow(ctx, false)
+			if m.finalizeAt.IsZero() {
+				a.autoCompactNow(ctx, false)
+			}
 			return nil
 		}
 
@@ -816,6 +887,9 @@ func (a *AgentLoop) streamResponseGuarded(ctx context.Context, guard *LoopGuard,
 				Content: fmt.Sprintf("Stopped: %v", err),
 			})
 			a.emit(LoopEvent{Kind: EventError, Text: err.Error()})
+			if !m.finalizeAt.IsZero() {
+				return ErrTurnIncomplete
+			}
 			return nil
 		}
 
@@ -850,7 +924,7 @@ func (a *AgentLoop) keepPartialAssistant(content string, toolCalls []provider.To
 func (a *AgentLoop) handleToolCallsWithVerify(ctx context.Context, toolCalls []provider.ToolCall, m *turnMetrics) error {
 	mutated, err := a.executeToolRound(ctx, toolCalls, m)
 	if err == nil && mutated {
-		a.runAutoVerify(ctx)
+		m.verification = a.runAutoVerify(ctx)
 	}
 	return err
 }
@@ -1182,6 +1256,9 @@ func recordToolLatency(m *turnMetrics, name string, d time.Duration) {
 func (a *AgentLoop) finishToolCalls(ctx context.Context, entries []*preparedToolCall, m *turnMetrics) (halted bool) {
 	for _, e := range entries {
 		tc := e.call
+		if e.result.Executed && !e.readOnly && !e.result.SkipVerification {
+			m.verification = VerifySkipped
+		}
 
 		if e.interrupted {
 			a.Session.AddMessage(provider.Message{

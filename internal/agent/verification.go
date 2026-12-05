@@ -97,14 +97,14 @@ func (a *AgentLoop) skippedVerification() VerificationEvidence {
 
 // runAutoVerify executes the configured verification in this loop's workspace.
 // A configured command is explicit opt-in, the same as before.
-func (a *AgentLoop) runAutoVerify(ctx context.Context) {
+func (a *AgentLoop) runAutoVerify(ctx context.Context) VerificationStatus {
 	evidence := a.skippedVerification()
 	command := strings.TrimSpace(a.VerifyCommand)
 	if command == "" || ctx.Err() != nil {
 		if a.isChildAgent {
 			a.verification = append(a.verification, evidence)
 		}
-		return
+		return evidence.Status
 	}
 	timeout := a.VerifyTimeout
 	if timeout <= 0 {
@@ -126,7 +126,7 @@ func (a *AgentLoop) runAutoVerify(ctx context.Context) {
 		if a.isChildAgent {
 			a.verification = append(a.verification, evidence)
 		}
-		return
+		return evidence.Status
 	}
 
 	id := session.GenerateID()
@@ -153,6 +153,7 @@ func (a *AgentLoop) runAutoVerify(ctx context.Context) {
 		a.Session.AddMessage(provider.Message{Role: "user", Content: message})
 	}
 	a.emit(LoopEvent{Kind: EventNotice, Text: notice, Verification: &evidence})
+	return evidence.Status
 }
 
 func (a *AgentLoop) runVerificationAttempt(ctx context.Context, command, summary string, scrub []string) (VerificationAttempt, bool) {
