@@ -107,7 +107,7 @@ type planToolArgs struct {
 func (p *PlanTool) Spec() ToolSpec {
 	return ToolSpec{
 		Name:        "plan",
-		Description: "Maintain a task list for multi-step work. Pass the complete list in order; each item has an id, text, and status (pending, in_progress, done). Use it for tasks with three or more steps and update it as work progresses.",
+		Description: "Track meaningful checkpoints for substantial tasks. Pass the complete list in order with an id, text, and status (pending, in_progress, done) for each item. Update it when a checkpoint changes.",
 		Parameters: json.RawMessage(`{
 			"type": "object",
 			"required": ["items"],
