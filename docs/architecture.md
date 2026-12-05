@@ -263,12 +263,13 @@ Tool calls then run in three passes:
  feedback, halt); each result then crosses the transcript redaction boundary
  exactly once — hook-added text included — is appended as a tool message, and
  is emitted as `EventToolResult` with a diff kept separate from prose. A
- successful `plan` or `scratchpad` write carries the updated state in its tool
- result. Perrin refreshes the system prompt at turn end or after context
- compaction so routine updates preserve the provider's cached prefix.
- Displayed tool output is capped at
- 2000 bytes; the model and transcript receive the full result. A post-hook halt
- ends the turn once every result is in the transcript.
+ successful `plan` write returns the updated checklist. Perrin refreshes the
+ system prompt at turn end, after context compaction, or when a post-hook
+ replaces the result. This lets the provider reuse the prompt during routine
+ plan updates. A successful `scratchpad` write refreshes the prompt before
+ the next round. Displayed tool output is capped at 2000 bytes. The model
+ and transcript receive the full result. A post-hook halt ends the turn
+ once every result is in the transcript.
 
 **Auto-verify.** Configuring `[tools] verify_command` runs it after each round that executes a workspace mutation. The configured worker execution policy also controls verification. Restricted parent verification uses a disposable snapshot of the eligible combined workspace. Each attempt records its exit status, duration, up to 8 KiB of redacted output, and Go compiler or test locations when present.
 
@@ -651,8 +652,9 @@ session before the request path runs.
 
 Untrusted blocks are delimited, labelled as data that cannot grant permissions,
 and have `<<<` neutralized so a hostile file cannot forge a block boundary. The
-dynamic block is refreshed after a turn that updates the plan or scratchpad,
-and after compaction. Later tool results carry changes during a turn.
+dynamic block is refreshed after a scratchpad write, after compaction, and at
+the end of a turn that updates the plan. Plan results carry updates between
+rounds.
 
 ## TUI architecture
 

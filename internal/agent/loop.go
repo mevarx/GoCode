@@ -520,7 +520,7 @@ func (a *AgentLoop) executeTurn(ctx context.Context, input string) (err error) {
 				err = ErrTurnDeadline
 			}
 		}
-		if m.promptStateChanged {
+		if m.planChanged {
 			a.EnsureSystemPrompt()
 		}
 		// land every queued message before the end event so a cut-short
@@ -1340,15 +1340,18 @@ func (a *AgentLoop) finishToolCalls(ctx context.Context, entries []*preparedTool
 			ToolCallID: tc.ID,
 		})
 
-		// The tool result carries the current state within this turn. Refresh
-		// the system snapshot for the next turn so planning preserves the
-		// prompt cache prefix across rounds.
+		// Plan results carry the current checklist. Refresh the system prompt
+		// at turn end, or now if a hook replaced the result the model sees.
 		if _, ok := e.tool.(*tools.PlanTool); ok && result.Error == "" && a.Plan != nil {
-			m.promptStateChanged = true
+			if post != nil && post.UpdatedOutput != nil {
+				a.EnsureSystemPrompt()
+			} else {
+				m.planChanged = true
+			}
 		}
 		if _, ok := e.tool.(*tools.ScratchpadTool); ok && result.Error == "" && a.Scratchpad != nil {
 			a.Session.SetScratchpad(a.Scratchpad.Render())
-			m.promptStateChanged = true
+			a.EnsureSystemPrompt()
 		}
 
 		display := result.Output
