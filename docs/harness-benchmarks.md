@@ -57,6 +57,8 @@ The [Perrin plan-cache replay](../benchmarks/live/results/2026-12-05-plan-cache.
 
 The [Go edit diagnostics replay](../benchmarks/live/results/2026-12-05-go-edit-diagnostics.md) repeats the six trials with Perrin's opt-in Go check and records the errors sent back to the model after edits.
 
+The [focused headless editing replay](../benchmarks/live/results/2026-12-05-focused-edits.md) measures file context and explicit edit requirements against the same six trials.
+
 Record one row per attempt. Keep the fixture manifest and exact prompts with the report.
 
 | Field | Record |

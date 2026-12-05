@@ -86,14 +86,21 @@ func TestFocusedEditRequirementsRetryACompletedResponse(t *testing.T) {
 	if err := os.WriteFile(path, []byte("package demo\nfunc Caller() int { return 1 }\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	other := filepath.Join(root, "other.go")
+	if err := os.WriteFile(other, []byte("package demo\nfunc Other() int { return 3 }\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	p := &verifyProvider{rounds: [][]provider.ToolCall{
 		{{ID: "first", Name: "file_patch", Args: json.RawMessage(`{"path":"caller.go","find":"return 1","replace":"return 2"}`)}},
 		{}, // The model attempts to finish with an incomplete call contract.
-		{{ID: "repair", Name: "file_patch", Args: json.RawMessage(`{"path":"caller.go","find":"return 2","replace":"return Shared()"}`)}},
+		{
+			{ID: "repair", Name: "file_patch", Args: json.RawMessage(`{"path":"caller.go","find":"return 2","replace":"return Shared()"}`)},
+			{ID: "second", Name: "file_patch", Args: json.RawMessage(`{"path":"other.go","find":"return 3","replace":"return 4"}`)},
+		},
 	}}
 	loop := engineWith(p, NewSession("m"))
 	loop.WorkspaceRoot, loop.FocusedEdits = root, true
-	loop.RequiredEditFiles = []string{"caller.go"}
+	loop.RequiredEditFiles = []string{"caller.go", "other.go"}
 	loop.RequiredGoCalls = []GoCallRequirement{{Path: "caller.go", Caller: "Caller", Callee: "Shared"}}
 	loop.Approval.SetPermissions([]string{"file_patch"}, nil)
 	if err := loop.ToolRegistry.Register(&tools.FilePatchTool{WorkspaceRoot: root}); err != nil {
@@ -103,7 +110,7 @@ func TestFocusedEditRequirementsRetryACompletedResponse(t *testing.T) {
 		t.Fatal(err)
 	}
 	if p.callCount() != 4 || !slices.ContainsFunc(p.histories[2], func(m provider.Message) bool {
-		return m.Role == "user" && strings.Contains(m.Content, "Caller must call Shared")
+		return m.Role == "user" && strings.Contains(m.Content, "Caller must call Shared") && strings.Contains(m.Content, "change other.go")
 	}) {
 		t.Fatalf("did not retry the premature completion, requests = %d", p.callCount())
 	}
