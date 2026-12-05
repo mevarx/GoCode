@@ -290,11 +290,12 @@ def model_relay(upstream, usage):
             thread.join()
 
 
-def harness_command(name, executable, state, endpoint, prompt, perrin_turn_timeout=None):
+def harness_command(name, executable, state, endpoint, prompt, perrin_turn_timeout=None, perrin_go_edit_diagnostics=False):
     if name == "perrin":
         config = state / "perrin.toml"
+        diagnostics = "[tools]\ngo_edit_diagnostics = true\n" if perrin_go_edit_diagnostics else ""
         config.write_text(
-            '[session]\npersist = false\n'
+            '[session]\npersist = false\n' + diagnostics +
             '[provider.custom.benchmark]\n'
             f'base_url = "{endpoint}"\napi_key = "local"\ndefault_model = "{MODEL}"\n'
         )
@@ -351,7 +352,10 @@ def trial(args, work, check_cache, harness, fixture_name, round_number, order):
         baseline = prepare_fixture(workspace, fixture, env)
         row["fixture_commit"] = baseline[0][0]
         with model_relay(args.upstream, usage) as endpoint:
-            command, std_input = harness_command(harness, args.executables[harness], state, endpoint, fixture["prompt"], args.perrin_turn_timeout)
+            command, std_input = harness_command(
+                harness, args.executables[harness], state, endpoint, fixture["prompt"],
+                args.perrin_turn_timeout, args.perrin_go_edit_diagnostics,
+            )
             started = time.monotonic()
             exit_code, stdout, stderr, timed_out = run_command(command, workspace, env, std_input)
             row["wall_seconds"] = round(time.monotonic() - started, 3)
@@ -369,6 +373,8 @@ def trial(args, work, check_cache, harness, fixture_name, round_number, order):
         "verification": result, "verification_detail": detail,
     })
     terminal_status = None
+    if harness == "perrin" and args.perrin_go_edit_diagnostics:
+        row["perrin_go_edit_diagnostics"] = True
     if harness == "perrin" and args.perrin_turn_timeout:
         for line in stdout.splitlines():
             try:
@@ -417,6 +423,7 @@ def main():
     parser.add_argument("--check-fixtures", action="store_true")
     parser.add_argument("--fixture", choices=FIXTURES, action="append")
     parser.add_argument("--perrin-turn-timeout", help="Opt in to a shorter internal Perrin deadline inside the shared wall limit")
+    parser.add_argument("--perrin-go-edit-diagnostics", action="store_true", help="Enable Perrin's automatic Go edit check")
     parser.add_argument("--only-harness", choices=HARNESS_NAMES, action="append")
     parser.add_argument("--attempts", type=int, default=3)
     parser.add_argument("--schedule-seed", type=int, default=1729)

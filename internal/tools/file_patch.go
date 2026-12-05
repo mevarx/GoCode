@@ -126,7 +126,7 @@ func (f *FilePatchTool) Execute(ctx context.Context, args json.RawMessage) (Resu
 		f.OnModified(path)
 	}
 
-	return Result{Output: fmt.Sprintf("Successfully patched %s", path), Diff: diff}, nil
+	return Result{Output: fmt.Sprintf("Successfully patched %s", path), Diff: diff, EditedPath: path}, nil
 }
 
 // filePatchSnapshotKey identifies a preview by target path and patch operation.

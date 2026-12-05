@@ -211,6 +211,9 @@ type AgentLoop struct {
 	TurnTimeout time.Duration
 	// VerifyRetryOnFailure permits one retry after a known nonzero exit.
 	VerifyRetryOnFailure bool
+	// GoEditDiagnostics checks acknowledged Go file edits on a snapshot.
+	GoEditDiagnostics bool
+	goEditCheck       func(context.Context, map[string]struct{}) ([]VerificationDiagnostic, error)
 	// GuardConfig carries the per-turn tool limits. Shared with the TUI path
 	// so both loops stop under the same conditions.
 	GuardConfig LoopGuardConfig
@@ -519,6 +522,9 @@ func (a *AgentLoop) executeTurn(ctx context.Context, input string) (err error) {
 			if context.Cause(ctx) == ErrTurnDeadline && (err == nil || errors.Is(err, context.DeadlineExceeded)) {
 				err = ErrTurnDeadline
 			}
+			if err == nil && m.goEditErrors {
+				err = ErrTurnIncomplete
+			}
 		}
 		if m.planChanged {
 			a.EnsureSystemPrompt()
@@ -685,7 +691,7 @@ func (a *AgentLoop) streamResponseGuarded(ctx context.Context, guard *LoopGuard,
 
 		// Pre-request maintenance: automatic compaction runs before Truncate,
 		// which stays the last resort and now reports what it dropped.
-		reserve := !m.finalizeAt.IsZero() && a.Session.hasTurnEdits()
+		reserve := !m.finalizeAt.IsZero() && !m.goEditErrors && a.Session.hasTurnEdits()
 		final := reserve && !time.Now().Before(m.finalizeAt)
 		roundCtx, stopRound := ctx, func() {}
 		if reserve && !final {
@@ -922,14 +928,29 @@ func (a *AgentLoop) keepPartialAssistant(content string, toolCalls []provider.To
 	}
 }
 
-// handleToolCallsWithVerify executes a round's calls and runs the configured
-// verification cycle if any executed tool can mutate the workspace.
+// handleToolCallsWithVerify executes a round's calls and checks workspace edits.
 func (a *AgentLoop) handleToolCallsWithVerify(ctx context.Context, toolCalls []provider.ToolCall, m *turnMetrics) error {
-	mutated, err := a.executeToolRound(ctx, toolCalls, m)
-	if err == nil && mutated {
-		m.verification = a.runAutoVerify(ctx)
+	round, err := a.executeToolRound(ctx, toolCalls, m)
+	if err != nil || !round.mutated {
+		return err
 	}
-	return err
+	if a.checksGoEdits() {
+		if len(round.goEdits) > 0 && m.goEdits == nil {
+			m.goEdits = make(map[string]struct{})
+		}
+		for _, path := range round.goEdits {
+			m.goEdits[path] = struct{}{}
+		}
+		if len(m.goEdits) > 0 {
+			m.verification = a.runGoEditDiagnostics(ctx, m.goEdits)
+			if m.verification == VerifyPassed || m.verification == VerifyFailed {
+				m.goEditErrors = m.verification == VerifyFailed
+			}
+			return nil
+		}
+	}
+	m.verification = a.runAutoVerify(ctx)
+	return nil
 }
 
 // cappedBuffer keeps up to limit bytes and discards the rest, so a chatty
@@ -984,7 +1005,13 @@ func (a *AgentLoop) handleToolCalls(ctx context.Context, toolCalls []provider.To
 	return err
 }
 
-func (a *AgentLoop) executeToolRound(ctx context.Context, toolCalls []provider.ToolCall, m *turnMetrics) (bool, error) {
+type toolRoundOutcome struct {
+	mutated bool
+	goEdits []string
+}
+
+func (a *AgentLoop) executeToolRound(ctx context.Context, toolCalls []provider.ToolCall, m *turnMetrics) (toolRoundOutcome, error) {
+	var outcome toolRoundOutcome
 	// Phase A is sequential and in call order: announce every call and run the
 	// approval gate for it. Approval prompts therefore appear deterministically,
 	// before any tool has produced output, even when execution is concurrent.
@@ -1000,7 +1027,7 @@ func (a *AgentLoop) executeToolRound(ctx context.Context, toolCalls []provider.T
 			}
 			a.finishToolCalls(ctx, entries, m)
 			a.writeSyntheticToolResults(toolCalls[i:], interruptedToolResult)
-			return false, ctx.Err()
+			return outcome, ctx.Err()
 		}
 
 		start := m.beginTool()
@@ -1065,7 +1092,7 @@ func (a *AgentLoop) executeToolRound(ctx context.Context, toolCalls []provider.T
 					}
 					a.finishToolCalls(ctx, entries, m)
 					a.writeSyntheticToolResults(toolCalls[i+1:], haltedToolResult)
-					return false, errTurnHalted
+					return outcome, errTurnHalted
 				}
 				continue
 			}
@@ -1095,20 +1122,26 @@ func (a *AgentLoop) executeToolRound(ctx context.Context, toolCalls []provider.T
 	// read-only call, so no tool observes a half-written workspace.
 	if err := a.executeToolCalls(ctx, entries); err != nil {
 		a.finishToolCalls(ctx, entries, m)
-		return false, err
+		return outcome, err
 	}
 
 	// Phase C publishes results in call order, regardless of completion order.
 	// A post-hook halt ends the turn once every result is in the transcript.
 	if halted := a.finishToolCalls(ctx, entries, m); halted {
-		return false, errTurnHalted
+		return outcome, errTurnHalted
 	}
 	for _, entry := range entries {
 		if !entry.readOnly && entry.result.Executed && !entry.result.SkipVerification && !entry.result.OutcomeUnknown {
-			return true, nil
+			outcome.mutated = true
+			if !a.GoEditDiagnostics {
+				break
+			}
+			if strings.HasSuffix(entry.result.EditedPath, ".go") {
+				outcome.goEdits = append(outcome.goEdits, entry.result.EditedPath)
+			}
 		}
 	}
-	return false, nil
+	return outcome, nil
 }
 
 // preparedToolCall is one call from an assistant message after Phase A. The

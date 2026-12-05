@@ -264,6 +264,10 @@ func startGoLanguageServer(ctx context.Context, root string) (*tools.LanguageSer
 	if err != nil {
 		return nil, errors.New("install gopls and add it to PATH to use Go semantic tools")
 	}
+	return tools.StartLanguageServer(ctx, binary, []string{"serve"}, root, goSemanticEnv("auto"))
+}
+
+func goSemanticEnv(workFile string) []string {
 	// Start with the base process environment and opt in to standard Go
 	// cache paths. This keeps provider credentials and Go flag overrides out.
 	env := tools.ScrubbedEnv([]string{"*"})
@@ -272,9 +276,8 @@ func startGoLanguageServer(ctx context.Context, root string) (*tools.LanguageSer
 			env = append(env, key+"="+value)
 		}
 	}
-	env = append(env, "GOTOOLCHAIN=local", "GOPROXY=off", "GOSUMDB=off", "GOVCS=*:off",
-		"GOENV=off", "GOAUTH=off", "GOWORK=auto", "GO_TELEMETRY_CHILD=2")
-	return tools.StartLanguageServer(ctx, binary, []string{"serve"}, root, env)
+	return append(env, "GOTOOLCHAIN=local", "GOPROXY=off", "GOSUMDB=off", "GOVCS=*:off",
+		"GOENV=off", "GOAUTH=off", "GOWORK="+workFile, "GO_TELEMETRY_CHILD=2")
 }
 
 func (w *goSemanticWorkspace) pathForURI(uri string) (string, error) {

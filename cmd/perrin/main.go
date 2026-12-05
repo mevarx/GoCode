@@ -506,6 +506,7 @@ func runAgent(cmd *cobra.Command, args []string) error {
 	loop.Plan = planStore
 	loop.Scratchpad = scratchpadStore
 	loop.VerifyCommand = verifyCommand
+	loop.GoEditDiagnostics = cfg.Tools.GoEditDiagnostics
 	loop.VerifyTimeout = verifyTimeout
 	loop.VerifyRetryOnFailure = cfg.Tools.VerifyRetryOnFailure
 	// tool hooks fire in every mode; headless skips TURN hooks only

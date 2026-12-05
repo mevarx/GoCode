@@ -146,6 +146,20 @@ Both tools use one-based line numbers and Unicode character columns.
 The rename tool is available to the parent agent in the TUI, terminal,
 and headless interfaces.
 
+With `[tools] go_edit_diagnostics = true`, the parent agent checks Go files
+written by `file_patch` and `file_write` on a fresh snapshot after a tool
+round. It runs `gopls check` with error-level diagnostics, cached modules,
+and cgo disabled. The check covers up to 32 files edited in the current turn
+and has a ten-second limit within the turn budget. Go workspace entries and
+local module replacements must resolve inside the eligible snapshot.
+
+Diagnostics include file, line, and column and reach the next model request.
+On a headless deadline, reported errors leave time for a repair until the
+hard deadline. A turn that ends with known errors reports `incomplete`.
+This mode uses `trusted-local` execution. A configured `verify_command`
+takes precedence. A policy can disable the check with `go_edit_diagnostics`
+in its deny list.
+
 ## One turn, end to end
 
 ```text
