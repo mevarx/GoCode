@@ -19,6 +19,7 @@ type Session struct {
 	messages      []provider.Message
 	store         *session.SessionStore
 	modifiedFiles map[string]bool
+	turnFiles     map[string]struct{}
 	// scratchpad is agent-maintained working state that must survive history
 	// compaction. It is rendered into the system prompt.
 	scratchpad string
@@ -367,6 +368,32 @@ func (s *Session) TrackModifiedFile(path string) {
 		s.modifiedFiles = make(map[string]bool)
 	}
 	s.modifiedFiles[path] = true
+	if s.turnFiles != nil {
+		s.turnFiles[path] = struct{}{}
+	}
+}
+
+func (s *Session) startTrackingTurnFiles() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.turnFiles = make(map[string]struct{})
+}
+
+func (s *Session) hasTurnEdits() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return len(s.turnFiles) > 0
+}
+
+func (s *Session) finishTrackingTurnFiles() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	paths := make([]string, 0, len(s.turnFiles))
+	for path := range s.turnFiles {
+		paths = append(paths, path)
+	}
+	s.turnFiles = nil
+	return paths
 }
 
 func (s *Session) ModifiedFiles() []string {

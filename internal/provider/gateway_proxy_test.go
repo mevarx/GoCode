@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -326,5 +327,39 @@ func TestGatewayProxyProvider_StreamMultipleToolCallsOrdered(t *testing.T) {
 	}
 	if string(assembledTools[1].Args) != `{"b":2}` {
 		t.Errorf("expected args '{\"b\":2}', got %s", string(assembledTools[1].Args))
+	}
+}
+
+func TestGatewayFinalResponsePreservesSchemaOrder(t *testing.T) {
+	payloads := make(chan map[string]any, 2)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		payloads <- payload
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+
+	p := NewGatewayProxyProvider("fixture", config.GatewayConfig{BaseURL: server.URL})
+	history := []Message{{Role: "user", Content: "Summarize"}}
+	specs := []ToolSpec{{Name: "first", Parameters: json.RawMessage(`{}`)}, {Name: "second", Parameters: json.RawMessage(`{}`)}}
+	for _, stream := range []func(context.Context, string, []Message, []ToolSpec) (<-chan StreamChunk, error){p.Stream, p.StreamFinal} {
+		ch, err := stream(t.Context(), "m", history, specs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for range ch {
+		}
+	}
+	regular, final := <-payloads, <-payloads
+	regularTools, _ := json.Marshal(regular["tools"])
+	finalTools, _ := json.Marshal(final["tools"])
+	if string(regularTools) != string(finalTools) || regular["tool_choice"] != nil ||
+		final["tool_choice"] != "none" || final["max_tokens"] != float64(96) {
+		t.Fatalf("unexpected gateway request pair: %+v, %+v", regular, final)
 	}
 }

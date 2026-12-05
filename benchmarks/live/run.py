@@ -162,8 +162,9 @@ def verify(root, fixture, baseline, env, check_cache):
 
 
 class ModelUsage:
-    def __init__(self, seed):
+    def __init__(self, seed, honor_final_limit=False):
         self.seed = seed
+        self.honor_final_limit = honor_final_limit
         self.requests = 0
         self.errors = 0
         self.prompt_tokens = 0
@@ -219,7 +220,9 @@ def model_handler(upstream, usage):
                 self.send_json(400, {"error": {"message": "benchmark request is too large"}})
                 return
             request = json.loads(self.rfile.read(size))
-            request.pop("max_completion_tokens", None)
+            requested_max = request.pop("max_completion_tokens", request.get("max_tokens"))
+            if usage.honor_final_limit and request.get("tool_choice") == "none" and isinstance(requested_max, int) and requested_max > 0:
+                limit = min(limit, requested_max)
             request.update({
                 "model": MODEL, "temperature": 0.2, "top_p": 0.95, "top_k": 20,
                 "min_p": 0.0, "seed": usage.seed, "max_tokens": limit,
@@ -287,7 +290,7 @@ def model_relay(upstream, usage):
             thread.join()
 
 
-def harness_command(name, executable, state, endpoint, prompt):
+def harness_command(name, executable, state, endpoint, prompt, perrin_turn_timeout=None):
     if name == "perrin":
         config = state / "perrin.toml"
         config.write_text(
@@ -300,8 +303,9 @@ def harness_command(name, executable, state, endpoint, prompt):
             "auto_approve": ["file_read", "code_search", "file_write", "file_patch"],
             "deny": ["shell_exec", "go_symbol", "go_rename"],
         }))
+        deadline = ["--headless-turn-timeout", perrin_turn_timeout] if perrin_turn_timeout else []
         return [
-            executable, "--headless", "--new", "--config", str(config),
+            executable, *deadline, "--headless", "--new", "--config", str(config),
             "--policy", str(policy), "--provider", "benchmark", "--model", MODEL,
         ], json.dumps({"type": "user", "text": prompt}) + "\n"
 
@@ -337,7 +341,7 @@ def trial(args, work, check_cache, harness, fixture_name, round_number, order):
         "max_tokens_per_request": PER_REQUEST_TOKENS, "timeout_seconds": TIMEOUT,
         "cost_usd": 0, "human_interventions": 0,
     }
-    usage = ModelUsage(row["sampler_seed"])
+    usage = ModelUsage(row["sampler_seed"], honor_final_limit=harness == "perrin" and bool(args.perrin_turn_timeout))
     with tempfile.TemporaryDirectory(prefix=f"{order:02d}-{harness}-", dir=work) as trial_tmp:
         trial_dir = Path(trial_tmp)
         state = trial_dir / "state"
@@ -347,7 +351,7 @@ def trial(args, work, check_cache, harness, fixture_name, round_number, order):
         baseline = prepare_fixture(workspace, fixture, env)
         row["fixture_commit"] = baseline[0][0]
         with model_relay(args.upstream, usage) as endpoint:
-            command, std_input = harness_command(harness, args.executables[harness], state, endpoint, fixture["prompt"])
+            command, std_input = harness_command(harness, args.executables[harness], state, endpoint, fixture["prompt"], args.perrin_turn_timeout)
             started = time.monotonic()
             exit_code, stdout, stderr, timed_out = run_command(command, workspace, env, std_input)
             row["wall_seconds"] = round(time.monotonic() - started, 3)
@@ -364,12 +368,25 @@ def trial(args, work, check_cache, harness, fixture_name, round_number, order):
         "completion_tokens": usage.completion_tokens if usage.reports == usage.requests and usage.requests else None,
         "verification": result, "verification_detail": detail,
     })
+    terminal_status = None
+    if harness == "perrin" and args.perrin_turn_timeout:
+        for line in stdout.splitlines():
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if event.get("type") == "turn_done":
+                terminal_status = event.get("status")
+        row.update(perrin_turn_timeout=args.perrin_turn_timeout, headless_terminal_status=terminal_status)
+
     if result != "integrity_failure":
-        if timed_out:
-            result, detail = "timeout", "harness exceeded the wall clock limit"
+        if timed_out or terminal_status == "timed_out":
+            result, detail = "timeout", "harness exceeded its configured deadline"
+        elif harness == "perrin" and args.perrin_turn_timeout and terminal_status != "completed":
+            result, detail = "tool_error", f"headless turn ended as {terminal_status or 'missing terminal record'}"
         elif usage.budget_blocked:
             result, detail = "tool_error", "shared inference budget exhausted"
-        elif usage.requests == 0 or usage.errors:
+        elif usage.requests == 0 or (usage.errors and terminal_status != "completed"):
             result, detail = "provider_error", "model requests failed or never started"
         elif exit_code != 0:
             result, detail = "tool_error", "harness exited with a nonzero status"
@@ -399,6 +416,7 @@ def main():
         parser.add_argument(f"--{name}-revision")
     parser.add_argument("--check-fixtures", action="store_true")
     parser.add_argument("--fixture", choices=FIXTURES, action="append")
+    parser.add_argument("--perrin-turn-timeout", help="Opt in to a shorter internal Perrin deadline inside the shared wall limit")
     parser.add_argument("--only-harness", choices=HARNESS_NAMES, action="append")
     parser.add_argument("--attempts", type=int, default=3)
     parser.add_argument("--schedule-seed", type=int, default=1729)
