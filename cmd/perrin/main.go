@@ -48,6 +48,10 @@ var (
 	flagFollow              bool
 	flagHeadless            bool
 	flagHeadlessTurnTimeout time.Duration
+	flagHeadlessEdit        bool
+	flagHeadlessContext     []string
+	flagHeadlessRequired    []string
+	flagHeadlessGoCalls     []string
 	flagPolicy              string
 	flagYolo                bool
 	flagOrchestrate         bool
@@ -73,6 +77,10 @@ func main() {
 	rootCmd.Flags().BoolVar(&flagOrchestrate, "orchestrate", false, "Enable orchestration at startup")
 	rootCmd.Flags().BoolVar(&flagHeadless, "headless", false, "Drive the agent over a JSONL protocol on stdin/stdout (no TUI)")
 	rootCmd.Flags().DurationVar(&flagHeadlessTurnTimeout, "headless-turn-timeout", 0, "Wall-clock budget for each headless turn (0 disables)")
+	rootCmd.Flags().BoolVar(&flagHeadlessEdit, "headless-edit", false, "Focus a headless session on file tools and direct edits")
+	rootCmd.Flags().StringArrayVar(&flagHeadlessContext, "headless-context-file", nil, "Workspace file to read before each headless turn (repeatable)")
+	rootCmd.Flags().StringArrayVar(&flagHeadlessRequired, "headless-require-edit", nil, "Workspace file that must change before a focused edit turn completes (repeatable)")
+	rootCmd.Flags().StringArrayVar(&flagHeadlessGoCalls, "headless-require-go-call", nil, "Require an edited Go function to make a named call (path.go:caller:callee, repeatable)")
 	rootCmd.Flags().StringVar(&flagPolicy, "policy", "", "Approval policy JSON for headless mode: {\"auto_approve\":[...],\"deny\":[...]}")
 	rootCmd.Flags().BoolVar(&flagYolo, "yolo", false, "Yolo permission mode: skip prompts for non-dangerous calls; dangerous calls are refused (deny-list still applies)")
 	rootCmd.PersistentFlags().BoolVarP(&flagVerbose, "verbose", "v", false, "Enable debug logging")
@@ -227,6 +235,22 @@ func setupLogging(verbose bool) (cleanup func(), err error) {
 func runAgent(cmd *cobra.Command, args []string) error {
 	if flagHeadlessTurnTimeout < 0 || (flagHeadlessTurnTimeout > 0 && !flagHeadless) {
 		return fmt.Errorf("--headless-turn-timeout requires headless mode and a nonnegative duration")
+	}
+	if !flagHeadless && (flagHeadlessEdit || len(flagHeadlessContext) > 0 || len(flagHeadlessRequired) > 0 || len(flagHeadlessGoCalls) > 0) {
+		return fmt.Errorf("headless edit and context flags require headless mode")
+	}
+	if (len(flagHeadlessRequired) > 0 || len(flagHeadlessGoCalls) > 0) && !flagHeadlessEdit {
+		return fmt.Errorf("headless edit requirements need --headless-edit")
+	}
+	if err := agent.ValidateEditFiles("--headless-context-file", flagHeadlessContext); err != nil {
+		return err
+	}
+	if err := agent.ValidateEditFiles("--headless-require-edit", flagHeadlessRequired); err != nil {
+		return err
+	}
+	requiredCalls, err := agent.ParseGoCallRequirements(flagHeadlessGoCalls)
+	if err != nil {
+		return err
 	}
 	if err := config.EnsureDirs(); err != nil {
 		return fmt.Errorf("failed to create data dirs: %w", err)
@@ -523,6 +547,10 @@ func runAgent(cmd *cobra.Command, args []string) error {
 	// machine driven through the JSONL protocol.
 	if flagHeadless {
 		loop.TurnTimeout = flagHeadlessTurnTimeout
+		loop.FocusedEdits = flagHeadlessEdit
+		loop.EditContextFiles = flagHeadlessContext
+		loop.RequiredEditFiles = flagHeadlessRequired
+		loop.RequiredGoCalls = requiredCalls
 		return runHeadless(ctx, os.Stdin, os.Stdout, loop)
 	}
 

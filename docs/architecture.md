@@ -160,6 +160,32 @@ This mode uses `trusted-local` execution. A configured `verify_command`
 takes precedence. A policy can disable the check with `go_edit_diagnostics`
 in its deny list.
 
+## Focused headless edits
+
+`--headless-edit` gives the model a short editing prompt and exposes
+`file_read`, `code_search`, `file_patch`, and `file_write`. The same scope
+applies at execution, even if the model asks for a different tool. The
+session's approval policy still applies to each file call.
+
+Repeat `--headless-context-file` for up to four workspace-relative files.
+Perrin reads each selected file of up to 6 KiB when the turn starts, so queued
+turns see the latest contents. For Go files, it also searches their directories
+for nearby definitions of directly called helpers. These reads and searches
+use the regular tool approvals, hooks, and redaction. The model sees the
+results in its first request, and headless clients receive the tool records.
+
+For a focused turn with known edit targets, repeat `--headless-require-edit`
+for files that must change. Perrin tracks the settled changes and tells the
+model which targets are still pending. It leaves time for edits up to the hard
+deadline, and a final response with pending targets yields `incomplete` after
+one extra attempt. Paths provided only for context can remain untouched.
+
+`--headless-require-go-call path.go:caller:callee` checks the Go syntax tree
+of the bytes written by a file tool for a call to `callee` in the named
+top-level function. Use it when a task requires reusing a specific local
+function. The check reports an unmet requirement and leaves the edit under
+the usual approval flow.
+
 ## One turn, end to end
 
 ```text

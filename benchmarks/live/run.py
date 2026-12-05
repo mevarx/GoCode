@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import random
+import re
 import signal
 import stat
 import subprocess
@@ -290,7 +291,8 @@ def model_relay(upstream, usage):
             thread.join()
 
 
-def harness_command(name, executable, state, endpoint, prompt, perrin_turn_timeout=None, perrin_go_edit_diagnostics=False):
+def harness_command(name, executable, state, endpoint, prompt, perrin_turn_timeout=None, perrin_go_edit_diagnostics=False,
+                    perrin_focused_edits=False):
     if name == "perrin":
         config = state / "perrin.toml"
         diagnostics = "[tools]\ngo_edit_diagnostics = true\n" if perrin_go_edit_diagnostics else ""
@@ -305,8 +307,17 @@ def harness_command(name, executable, state, endpoint, prompt, perrin_turn_timeo
             "deny": ["shell_exec", "go_symbol", "go_rename"],
         }))
         deadline = ["--headless-turn-timeout", perrin_turn_timeout] if perrin_turn_timeout else []
+        focus = []
+        if perrin_focused_edits:
+            focus.append("--headless-edit")
+            for path in dict.fromkeys(re.findall(r"(?<![\w./-])[\w./-]+\.go\b", prompt)):
+                focus.extend(["--headless-context-file", path, "--headless-require-edit", path])
+            for caller, path, callee in re.findall(
+                r"\b([A-Za-z_][\w]*) in ([\w./-]+\.go) should [^!?.]+? by using ([A-Za-z_][\w]*)", prompt,
+            ):
+                focus.extend(["--headless-require-go-call", f"{path}:{caller}:{callee}"])
         return [
-            executable, *deadline, "--headless", "--new", "--config", str(config),
+            executable, *deadline, *focus, "--headless", "--new", "--config", str(config),
             "--policy", str(policy), "--provider", "benchmark", "--model", MODEL,
         ], json.dumps({"type": "user", "text": prompt}) + "\n"
 
@@ -354,7 +365,7 @@ def trial(args, work, check_cache, harness, fixture_name, round_number, order):
         with model_relay(args.upstream, usage) as endpoint:
             command, std_input = harness_command(
                 harness, args.executables[harness], state, endpoint, fixture["prompt"],
-                args.perrin_turn_timeout, args.perrin_go_edit_diagnostics,
+                args.perrin_turn_timeout, args.perrin_go_edit_diagnostics, args.perrin_focused_edits,
             )
             started = time.monotonic()
             exit_code, stdout, stderr, timed_out = run_command(command, workspace, env, std_input)
@@ -375,6 +386,8 @@ def trial(args, work, check_cache, harness, fixture_name, round_number, order):
     terminal_status = None
     if harness == "perrin" and args.perrin_go_edit_diagnostics:
         row["perrin_go_edit_diagnostics"] = True
+    if harness == "perrin" and args.perrin_focused_edits:
+        row["perrin_focused_edits"] = True
     if harness == "perrin" and args.perrin_turn_timeout:
         for line in stdout.splitlines():
             try:
@@ -424,6 +437,7 @@ def main():
     parser.add_argument("--fixture", choices=FIXTURES, action="append")
     parser.add_argument("--perrin-turn-timeout", help="Opt in to a shorter internal Perrin deadline inside the shared wall limit")
     parser.add_argument("--perrin-go-edit-diagnostics", action="store_true", help="Enable Perrin's automatic Go edit check")
+    parser.add_argument("--perrin-focused-edits", action="store_true", help="Focus Perrin on file tools and preload Go files named in the task")
     parser.add_argument("--only-harness", choices=HARNESS_NAMES, action="append")
     parser.add_argument("--attempts", type=int, default=3)
     parser.add_argument("--schedule-seed", type=int, default=1729)

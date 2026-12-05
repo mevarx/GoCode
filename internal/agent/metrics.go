@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/mevarx/Perrin/internal/provider"
+	"github.com/mevarx/Perrin/internal/tools"
 )
 
 // TurnMetrics is the observable summary of one turn, emitted with
@@ -45,15 +46,18 @@ func (tm TurnMetrics) ContextPercent() (float64, bool) {
 // file paths: names and counts are enough to explain a slow or expensive turn
 // without leaking data into logs.
 type turnMetrics struct {
-	provider     string
-	model        string
-	finalizeAt   time.Time
-	verification VerificationStatus
-	goEdits      map[string]struct{}
-	goEditErrors bool
-	planChanged  bool
-	started      time.Time
-	cm           *ContextManager
+	provider         string
+	model            string
+	finalizeAt       time.Time
+	verification     VerificationStatus
+	goEdits          map[string]struct{}
+	goEditErrors     bool
+	editStates       map[string]tools.FileChange
+	editReminderSent bool
+	satisfiedGoCalls map[GoCallRequirement]bool
+	planChanged      bool
+	started          time.Time
+	cm               *ContextManager
 
 	// Baselines make the counters global to the process but reported per turn.
 	retryBaseline      int64

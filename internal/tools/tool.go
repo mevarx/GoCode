@@ -58,8 +58,9 @@ type Result struct {
 	Executed         bool `json:"-"`
 	SkipVerification bool `json:"-"`
 	// EditedPath records the actual destination of a successful file edit.
-	EditedPath string          `json:"-"`
-	Data       json.RawMessage `json:"data,omitempty"`
+	EditedPath   string          `json:"-"`
+	EditedSource string          `json:"-"`
+	Data         json.RawMessage `json:"data,omitempty"`
 	// OutcomeUnknown stops the turn when a dispatched mutation lost its reply.
 	OutcomeUnknown bool   `json:"-"`
 	Output         string `json:"output,omitempty"`

@@ -33,6 +33,7 @@ type codeSearchArgs struct {
 	CaseSensitive bool   `json:"case_sensitive,omitempty"`
 	MaxResults    int    `json:"max_results,omitempty"`
 	ContextLines  int    `json:"context_lines,omitempty"`
+	Flat          bool   `json:"flat,omitempty"`
 }
 
 func (c *CodeSearchTool) Spec() ToolSpec {
@@ -66,6 +67,10 @@ func (c *CodeSearchTool) Spec() ToolSpec {
 				"context_lines": {
 					"type": "integer",
 					"description": "Number of context lines to display before and after each match (default: 0)"
+				},
+				"flat": {
+					"type": "boolean",
+					"description": "Search the selected directory without descending into subdirectories"
 				}
 			}
 		}`),
@@ -201,6 +206,9 @@ func (c *CodeSearchTool) Execute(ctx context.Context, args json.RawMessage) (Res
 			name := d.Name()
 
 			if d.IsDir() {
+				if a.Flat && path != rootDir {
+					return filepath.SkipDir
+				}
 				if name == ".git" || name == "node_modules" || name == "vendor" {
 					return filepath.SkipDir
 				}

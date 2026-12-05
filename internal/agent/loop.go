@@ -209,6 +209,14 @@ type AgentLoop struct {
 	VerifyTimeout time.Duration
 	// TurnTimeout is an opt-in wall budget for each admitted headless turn.
 	TurnTimeout time.Duration
+	// FocusedEdits exposes only file tools to the model in a headless session.
+	FocusedEdits bool
+	// EditContextFiles are user-selected files read when each turn starts.
+	EditContextFiles []string
+	// RequiredEditFiles name files that must change before an edit turn completes.
+	RequiredEditFiles []string
+	// RequiredGoCalls declare call checks against the edited Go source.
+	RequiredGoCalls []GoCallRequirement
 	// VerifyRetryOnFailure permits one retry after a known nonzero exit.
 	VerifyRetryOnFailure bool
 	// GoEditDiagnostics checks acknowledged Go file edits on a snapshot.
@@ -402,6 +410,9 @@ func toolArgPreview(raw string) string {
 
 func (a *AgentLoop) toolSpecsAsProvider() []provider.ToolSpec {
 	toolSpecs := a.ToolRegistry.Specs()
+	if a.FocusedEdits {
+		toolSpecs = slices.DeleteFunc(toolSpecs, func(s tools.ToolSpec) bool { return !isFocusedEditTool(s.Name) })
+	}
 	if a.Approval != nil {
 		toolSpecs = a.Approval.AdvertisedToolSpecs(toolSpecs)
 	}
@@ -457,12 +468,15 @@ func (a *AgentLoop) EnsureSystemPrompt() {
 		provName = a.Registry.ActiveName()
 	}
 	opts := DefaultPromptOptions(a.WorkspaceRoot, provName, a.resolveModel())
-	if a.Plan != nil {
-		opts.Plan = a.Plan.Render()
+	opts.FocusedEdits = a.FocusedEdits
+	if !a.FocusedEdits {
+		if a.Plan != nil {
+			opts.Plan = a.Plan.Render()
+		}
+		opts.Scratchpad = a.Session.Scratchpad()
 	}
-	opts.Scratchpad = a.Session.Scratchpad()
 	prompt := BuildSystemPromptWithOptions(opts)
-	if a.Orchestration.Enabled {
+	if a.Orchestration.Enabled && !a.FocusedEdits {
 		prompt += "\n\n" + orchestrationSystemAddendum(a.Orchestration)
 		prompt += "\nFull-mode worker policy: " + a.WorkerSettings.Runner.Description() + "."
 	}
@@ -583,6 +597,15 @@ func (a *AgentLoop) executeTurn(ctx context.Context, input string) (err error) {
 	a.Session.AddMessage(provider.Message{Role: "user", Content: input})
 	modelTurn = true
 	a.fireTurnStartHook(ctx)
+	if err := a.prepareEditContext(ctx, m); err != nil {
+		if errors.Is(err, errTurnHalted) {
+			if a.TurnTimeout > 0 {
+				return ErrTurnIncomplete
+			}
+			return nil
+		}
+		return err
+	}
 	return a.streamResponse(ctx, m)
 }
 
@@ -691,7 +714,8 @@ func (a *AgentLoop) streamResponseGuarded(ctx context.Context, guard *LoopGuard,
 
 		// Pre-request maintenance: automatic compaction runs before Truncate,
 		// which stays the last resort and now reports what it dropped.
-		reserve := !m.finalizeAt.IsZero() && !m.goEditErrors && a.Session.hasTurnEdits()
+		pendingEdits := a.pendingEditRequirements(m)
+		reserve := !m.finalizeAt.IsZero() && !m.goEditErrors && len(pendingEdits) == 0 && a.Session.hasTurnEdits()
 		final := reserve && !time.Now().Before(m.finalizeAt)
 		roundCtx, stopRound := ctx, func() {}
 		if reserve && !final {
@@ -867,6 +891,14 @@ func (a *AgentLoop) streamResponseGuarded(ctx context.Context, guard *LoopGuard,
 		})
 
 		if len(toolCalls) == 0 {
+			if len(pendingEdits) > 0 {
+				if m.editReminderSent {
+					return ErrTurnIncomplete
+				}
+				m.editReminderSent = true
+				a.Session.AddMessage(provider.Message{Role: "user", Content: pendingEditsNotice(pendingEdits) + " Use the file tools to finish these edits."})
+				continue
+			}
 			a.terminalResponse, a.terminalResponseSet = fullResponse.String(), true
 			if s := guard.Summary(); s != "" {
 				a.emit(LoopEvent{Kind: EventNotice, Text: s})
@@ -1041,7 +1073,10 @@ func (a *AgentLoop) executeToolRound(ctx context.Context, toolCalls []provider.T
 			Args:       string(tc.Args),
 		})
 
-		tool := a.ToolRegistry.Get(tc.Name)
+		var tool tools.Tool
+		if !a.FocusedEdits || isFocusedEditTool(tc.Name) {
+			tool = a.ToolRegistry.Get(tc.Name)
+		}
 		if tool == nil {
 			// No approval and no execution: the error result is final.
 			entries = append(entries, &preparedToolCall{call: tc, unknown: true})
@@ -1158,6 +1193,7 @@ type preparedToolCall struct {
 	executed     bool
 	interrupted  bool
 	unknown      bool
+	fileChanges  []tools.FileChange
 	// blocked marks a call a PreToolUse hook denied: its result is final and
 	// the inner tool never runs.
 	blocked bool
@@ -1265,8 +1301,15 @@ func (a *AgentLoop) runPreparedCall(ctx context.Context, e *preparedToolCall) {
 		e.interrupt()
 		return
 	}
-	if !e.readOnly && (a.journalStore() != nil || a.workerMutationRecorder != nil) {
-		ctx = tools.WithMutationRecorder(ctx, a.mutationRecorder())
+	if !e.readOnly && (a.journalStore() != nil || a.workerMutationRecorder != nil || len(a.RequiredEditFiles) > 0) {
+		record := a.mutationRecorder()
+		if len(a.RequiredEditFiles) > 0 {
+			record = trackPreparedEdits(record, e)
+		}
+		ctx = tools.WithMutationRecorder(ctx, record)
+	}
+	if len(a.RequiredGoCalls) > 0 && (e.call.Name == "file_write" || e.call.Name == "file_patch") {
+		ctx = tools.WithEditedSource(ctx)
 	}
 	e.result, e.err = e.execute(ctx)
 	e.executed = true
@@ -1290,7 +1333,9 @@ func recordToolLatency(m *turnMetrics, name string, d time.Duration) {
 // and feedback ride the same result text the model AND the user see. It
 // reports whether a post hook halted the turn.
 func (a *AgentLoop) finishToolCalls(ctx context.Context, entries []*preparedToolCall, m *turnMetrics) (halted bool) {
-	for _, e := range entries {
+	a.recordSettledEdits(entries, m)
+	pending := a.pendingEditRequirements(m)
+	for i, e := range entries {
 		tc := e.call
 		if e.result.Executed && !e.readOnly && !e.result.SkipVerification {
 			m.verification = VerifySkipped
@@ -1365,6 +1410,9 @@ func (a *AgentLoop) finishToolCalls(ctx context.Context, entries []*preparedTool
 		content := result.String()
 		if result.Diff != "" {
 			content = fmt.Sprintf("%s\n\nDiff:\n%s", content, result.Diff)
+		}
+		if i == len(entries)-1 && len(pending) > 0 && ctx.Err() == nil {
+			content += "\n\n" + pendingEditsNotice(pending)
 		}
 
 		a.Session.AddMessage(provider.Message{
