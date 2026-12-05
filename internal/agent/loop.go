@@ -209,6 +209,10 @@ type AgentLoop struct {
 	VerifyTimeout time.Duration
 	// TurnTimeout is an opt-in wall budget for each admitted headless turn.
 	TurnTimeout time.Duration
+	// FocusedEdits exposes only file tools to the model in a headless session.
+	FocusedEdits bool
+	// EditContextFiles are user-selected files read when each turn starts.
+	EditContextFiles []string
 	// VerifyRetryOnFailure permits one retry after a known nonzero exit.
 	VerifyRetryOnFailure bool
 	// GoEditDiagnostics checks acknowledged Go file edits on a snapshot.
@@ -402,6 +406,9 @@ func toolArgPreview(raw string) string {
 
 func (a *AgentLoop) toolSpecsAsProvider() []provider.ToolSpec {
 	toolSpecs := a.ToolRegistry.Specs()
+	if a.FocusedEdits {
+		toolSpecs = slices.DeleteFunc(toolSpecs, func(s tools.ToolSpec) bool { return !isFocusedEditTool(s.Name) })
+	}
 	if a.Approval != nil {
 		toolSpecs = a.Approval.AdvertisedToolSpecs(toolSpecs)
 	}
@@ -457,12 +464,15 @@ func (a *AgentLoop) EnsureSystemPrompt() {
 		provName = a.Registry.ActiveName()
 	}
 	opts := DefaultPromptOptions(a.WorkspaceRoot, provName, a.resolveModel())
-	if a.Plan != nil {
-		opts.Plan = a.Plan.Render()
+	opts.FocusedEdits = a.FocusedEdits
+	if !a.FocusedEdits {
+		if a.Plan != nil {
+			opts.Plan = a.Plan.Render()
+		}
+		opts.Scratchpad = a.Session.Scratchpad()
 	}
-	opts.Scratchpad = a.Session.Scratchpad()
 	prompt := BuildSystemPromptWithOptions(opts)
-	if a.Orchestration.Enabled {
+	if a.Orchestration.Enabled && !a.FocusedEdits {
 		prompt += "\n\n" + orchestrationSystemAddendum(a.Orchestration)
 		prompt += "\nFull-mode worker policy: " + a.WorkerSettings.Runner.Description() + "."
 	}
@@ -583,6 +593,15 @@ func (a *AgentLoop) executeTurn(ctx context.Context, input string) (err error) {
 	a.Session.AddMessage(provider.Message{Role: "user", Content: input})
 	modelTurn = true
 	a.fireTurnStartHook(ctx)
+	if err := a.prepareEditContext(ctx, m); err != nil {
+		if errors.Is(err, errTurnHalted) {
+			if a.TurnTimeout > 0 {
+				return ErrTurnIncomplete
+			}
+			return nil
+		}
+		return err
+	}
 	return a.streamResponse(ctx, m)
 }
 
@@ -1041,7 +1060,10 @@ func (a *AgentLoop) executeToolRound(ctx context.Context, toolCalls []provider.T
 			Args:       string(tc.Args),
 		})
 
-		tool := a.ToolRegistry.Get(tc.Name)
+		var tool tools.Tool
+		if !a.FocusedEdits || isFocusedEditTool(tc.Name) {
+			tool = a.ToolRegistry.Get(tc.Name)
+		}
 		if tool == nil {
 			// No approval and no execution: the error result is final.
 			entries = append(entries, &preparedToolCall{call: tc, unknown: true})

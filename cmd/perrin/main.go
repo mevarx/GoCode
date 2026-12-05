@@ -48,6 +48,8 @@ var (
 	flagFollow              bool
 	flagHeadless            bool
 	flagHeadlessTurnTimeout time.Duration
+	flagHeadlessEdit        bool
+	flagHeadlessContext     []string
 	flagPolicy              string
 	flagYolo                bool
 	flagOrchestrate         bool
@@ -73,6 +75,8 @@ func main() {
 	rootCmd.Flags().BoolVar(&flagOrchestrate, "orchestrate", false, "Enable orchestration at startup")
 	rootCmd.Flags().BoolVar(&flagHeadless, "headless", false, "Drive the agent over a JSONL protocol on stdin/stdout (no TUI)")
 	rootCmd.Flags().DurationVar(&flagHeadlessTurnTimeout, "headless-turn-timeout", 0, "Wall-clock budget for each headless turn (0 disables)")
+	rootCmd.Flags().BoolVar(&flagHeadlessEdit, "headless-edit", false, "Focus a headless session on file tools and direct edits")
+	rootCmd.Flags().StringArrayVar(&flagHeadlessContext, "headless-context-file", nil, "Workspace file to read before each headless turn (repeatable)")
 	rootCmd.Flags().StringVar(&flagPolicy, "policy", "", "Approval policy JSON for headless mode: {\"auto_approve\":[...],\"deny\":[...]}")
 	rootCmd.Flags().BoolVar(&flagYolo, "yolo", false, "Yolo permission mode: skip prompts for non-dangerous calls; dangerous calls are refused (deny-list still applies)")
 	rootCmd.PersistentFlags().BoolVarP(&flagVerbose, "verbose", "v", false, "Enable debug logging")
@@ -227,6 +231,12 @@ func setupLogging(verbose bool) (cleanup func(), err error) {
 func runAgent(cmd *cobra.Command, args []string) error {
 	if flagHeadlessTurnTimeout < 0 || (flagHeadlessTurnTimeout > 0 && !flagHeadless) {
 		return fmt.Errorf("--headless-turn-timeout requires headless mode and a nonnegative duration")
+	}
+	if !flagHeadless && (flagHeadlessEdit || len(flagHeadlessContext) > 0) {
+		return fmt.Errorf("--headless-edit and --headless-context-file require headless mode")
+	}
+	if err := agent.ValidateEditContextFiles(flagHeadlessContext); err != nil {
+		return err
 	}
 	if err := config.EnsureDirs(); err != nil {
 		return fmt.Errorf("failed to create data dirs: %w", err)
@@ -523,6 +533,8 @@ func runAgent(cmd *cobra.Command, args []string) error {
 	// machine driven through the JSONL protocol.
 	if flagHeadless {
 		loop.TurnTimeout = flagHeadlessTurnTimeout
+		loop.FocusedEdits = flagHeadlessEdit
+		loop.EditContextFiles = flagHeadlessContext
 		return runHeadless(ctx, os.Stdin, os.Stdout, loop)
 	}
 
